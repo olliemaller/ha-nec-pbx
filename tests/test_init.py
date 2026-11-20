@@ -105,7 +105,8 @@ async def _setup(hass: HomeAssistant, pbx: FakePbx) -> MockConfigEntry:
     async with asyncio.timeout(3):
         await pbx.connected.wait()
     await _wait(
-        hass, lambda: hass.states.get("binary_sensor.home_phones_call_log_connection").state == "on"
+        hass,
+        lambda: hass.states.get("binary_sensor.home_phones_call_log_connection").state == "on",
     )
     return entry
 
@@ -341,8 +342,23 @@ async def test_extension_and_line_devices_and_totals(hass: HomeAssistant, pbx: F
     await _wait(hass, lambda: len(calls) == 3)
 
     devices = dr.async_get(hass)
-    alex = devices.async_get_device(identifiers={(DOMAIN, f"{entry.entry_id}_extension_103")})
-    assert alex is not None and alex.name == "Alex"
+    by_id = {
+        ident: device
+        for device in dr.async_entries_for_config_entry(devices, entry.entry_id)
+        for ident in device.identifiers
+    }
+    alex = by_id[(DOMAIN, f"{entry.entry_id}_extension_103")]
+    system = by_id[(DOMAIN, entry.entry_id)]
+    assert alex.name == "Alex"
+    assert alex.via_device_id == system.id
+
+    # A device still in the options can't be deleted; one taken out can.
+    from custom_components.nec_pbx import async_remove_config_entry_device
+
+    assert not await async_remove_config_entry_device(hass, entry, alex)
+    assert not await async_remove_config_entry_device(hass, entry, system)
+    entry.runtime_data.extensions.pop("103")
+    assert await async_remove_config_entry_device(hass, entry, alex)
     assert hass.states.get("sensor.alex_calls_today").state == "2"
     # Talk time is shown in minutes.
     assert float(hass.states.get("sensor.alex_talk_time_today").state) == pytest.approx(
