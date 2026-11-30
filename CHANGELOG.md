@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.10.1
+
+Released 30 November 2026.
+
+- Examples in the setup screens and docs now use a made-up name (`103: Alex`) and a generic address (192.168.1.10).
+- New logo and Home Assistant brand images. No behaviour changes.
+
 ## 0.10.0
 
 Needs aionecpbx 0.2.3.
