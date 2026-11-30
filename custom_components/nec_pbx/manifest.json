@@ -18,5 +18,5 @@
   "requirements": [
     "aionecpbx==0.2.3"
   ],
-  "version": "0.10.1"
+  "version": "0.10.2"
 }

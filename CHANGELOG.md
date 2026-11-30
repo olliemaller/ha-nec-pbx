@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.10.2
+
+Released 30 November 2026.
+
+- Fixed: **Answer outside calls** could flip back for a moment when it was switched while the attendant's status was being refreshed (a refresh that started before the switch carried the old value).
+
 ## 0.10.1
 
 Released 30 November 2026.

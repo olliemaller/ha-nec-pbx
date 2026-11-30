@@ -12,6 +12,7 @@ import asyncio
 from dataclasses import dataclass, field, replace
 import json
 import logging
+import time
 from typing import TYPE_CHECKING, Any
 
 import aiohttp
@@ -165,8 +166,12 @@ class AttendantCoordinator(DataUpdateCoordinator[AttendantData]):
         self.events_connected = False
         self.last_error: str | None = None
         self._issue_id = ISSUE_ATTENDANT_AUTH.format(entry.entry_id)
+        # The last answering change made from Home Assistant: a refresh already under way
+        # when it was made carries the old value, so that refresh must not undo it on screen.
+        self._answering_set: tuple[float, bool] | None = None
 
     async def _async_update_data(self) -> AttendantData:
+        started = time.monotonic()
         try:
             status, messages, calls, stats = await asyncio.gather(
                 self.api.status(),
@@ -197,6 +202,8 @@ class AttendantCoordinator(DataUpdateCoordinator[AttendantData]):
             ) from err
         self.last_error = None
         ir.async_delete_issue(self.hass, DOMAIN, self._issue_id)
+        if self._answering_set is not None and self._answering_set[0] >= started:
+            status = {**status, "answering_outside": self._answering_set[1]}
         messages.sort(key=lambda m: str(m.get("created_at") or ""), reverse=True)
         return AttendantData(
             status=status,
@@ -219,6 +226,7 @@ class AttendantCoordinator(DataUpdateCoordinator[AttendantData]):
                 translation_key="attendant_failed",
                 translation_placeholders={"error": str(err)},
             ) from err
+        self._answering_set = (time.monotonic(), enabled)
         if self.data is not None:
             status = {**self.data.status, "answering_outside": enabled}
             self.async_set_updated_data(replace(self.data, status=status))
