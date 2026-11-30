@@ -6,7 +6,7 @@ The integration reads the **SMDR** (Station Message Detail Recording) call log, 
 
 | Program | Setting | Value |
 |---|---|---|
-| 10-12 | The phone system's IP address | For example `192.168.0.10` |
+| 10-12 | The phone system's IP address | For example `192.168.1.10` |
 | 10-20, type 5 *SMDR Output* | TCP port | `4001` on Australian systems. Changing it needs a system reset. |
 | 35-01-01 | Output port type | **LAN** |
 | 35-01-08 | SMDR format | General Overseas |
@@ -22,7 +22,7 @@ An Australian SL2100 (software 5.21) with eight analogue extensions, two Telstra
 
 | Program | Value |
 |---|---|
-| 10-12 | Fixed IP address on the home network (`192.168.0.10`) |
+| 10-12 | Fixed IP address on the home network (`192.168.1.10`) |
 | 10-20, type 5 | Port `4001` |
 | 35-01-01 | LAN |
 | 35-01-08 | General Overseas |
@@ -54,7 +54,7 @@ Open the integration and choose **Configure**. Enter one entry per line as `numb
 
 ```
 101: Rumpus
-103: Oliver
+103: Alex
 104: Family
 ```
 

@@ -10,7 +10,7 @@
           "name": "Name"
         },
         "data_description": {
-          "host": "IP address of the phone system's NET port, e.g. 192.168.0.10.",
+          "host": "IP address of the phone system's NET port, e.g. 192.168.1.10.",
           "port": "Program 10-20, type 5. Only one program can hold this port at a time."
         }
       },
@@ -62,7 +62,7 @@
           "attendant_token": "AI attendant API token"
         },
         "data_description": {
-          "extensions": "For example `103: Oliver`.",
+          "extensions": "For example `103: Alex`.",
           "phonebook": "For example `0491570156: Alex`. Used to put names on calls.",
           "date_order": "How your phone system prints dates. Automatic works it out from each call; pick one if your dates look wrong.",
           "lines": "Trunk number to name, for example `001: Main line`. Shown on the call log as the line number.",
@@ -79,7 +79,7 @@
       }
     },
     "error": {
-      "bad_mapping": "Every line needs a colon, like `103: Oliver`.",
+      "bad_mapping": "Every line needs a colon, like `103: Alex`.",
       "ami_auth": "FreePBX rejected that manager user or password.",
       "ami_cannot_connect": "Couldn't reach the FreePBX manager at that address and port. Check the address, and that this Home Assistant is allowed under the manager user's Permit.",
       "attendant_bad_url": "Enter the address with http:// or https://, like `http://192.0.2.20:8099`.",

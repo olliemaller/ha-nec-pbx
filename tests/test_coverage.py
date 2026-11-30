@@ -38,8 +38,8 @@ SETUP = "custom_components.nec_pbx.async_setup_entry"
 async def test_reconfigure_cannot_connect(hass: HomeAssistant) -> None:
     entry = MockConfigEntry(
         domain=DOMAIN,
-        data={CONF_HOST: "192.168.0.10", CONF_PORT: 4001},
-        unique_id="192.168.0.10:4001",
+        data={CONF_HOST: "192.168.1.10", CONF_PORT: 4001},
+        unique_id="192.168.1.10:4001",
     )
     entry.add_to_hass(hass)
     with patch(SETUP, AsyncMock(return_value=True)):
@@ -50,7 +50,7 @@ async def test_reconfigure_cannot_connect(hass: HomeAssistant) -> None:
             )
     assert result["type"] is FlowResultType.FORM
     assert result["errors"] == {"base": "cannot_connect"}
-    assert entry.data[CONF_HOST] == "192.168.0.10"
+    assert entry.data[CONF_HOST] == "192.168.1.10"
 
 
 @pytest.mark.parametrize(
@@ -64,7 +64,7 @@ async def test_reconfigure_cannot_connect(hass: HomeAssistant) -> None:
 async def test_options_check_freepbx_login(
     hass: HomeAssistant, side_effect: Exception | None, errors: dict[str, str] | None
 ) -> None:
-    entry = MockConfigEntry(domain=DOMAIN, data={CONF_HOST: "192.168.0.10", CONF_PORT: 4001})
+    entry = MockConfigEntry(domain=DOMAIN, data={CONF_HOST: "192.168.1.10", CONF_PORT: 4001})
     entry.add_to_hass(hass)
     login = AsyncMock(side_effect=side_effect)
     with patch(SETUP, AsyncMock(return_value=True)), patch(LOGIN, login):
@@ -95,7 +95,7 @@ async def test_options_never_send_the_secret_and_keep_it_when_blank(hass: HomeAs
         CONF_AMI_SECRET: "s3cret",
     }
     entry = MockConfigEntry(
-        domain=DOMAIN, data={CONF_HOST: "192.168.0.10", CONF_PORT: 4001}, options=saved
+        domain=DOMAIN, data={CONF_HOST: "192.168.1.10", CONF_PORT: 4001}, options=saved
     )
     entry.add_to_hass(hass)
     login = AsyncMock()
@@ -140,7 +140,7 @@ async def test_saving_a_caller_does_not_reload(hass: HomeAssistant, pbx: FakePbx
         assert entry.runtime_data.phonebook == {"0491570199": "Jordan"}
         # Anything else still reloads, so new extensions get their devices.
         hass.config_entries.async_update_entry(
-            entry, options={**entry.options, CONF_EXTENSIONS: "103: Oliver"}
+            entry, options={**entry.options, CONF_EXTENSIONS: "103: Alex"}
         )
         await hass.async_block_till_done()
         reload.assert_awaited_once_with(entry.entry_id)

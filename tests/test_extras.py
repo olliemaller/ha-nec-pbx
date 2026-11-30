@@ -58,10 +58,10 @@ async def test_talk_time_counts_answered_calls_only(hass: HomeAssistant, pbx: Fa
                 "direction": "outgoing",
                 "number": "0491570157",
                 "caller_name": "Sam",
-                "station_name": "Oliver",
+                "station_name": "Alex",
                 "duration": 60,
             },
-            "Oliver called Sam (0491570157), 1 min",
+            "Alex called Sam (0491570157), 1 min",
         ),
         (
             {"missed": False, "direction": "internal", "station_name": "Pantry"},
@@ -157,7 +157,7 @@ async def test_missed_calls_go_on_a_to_do_list(
         title="Home phones",
         data={CONF_HOST: "127.0.0.1", CONF_PORT: pbx.port},
         options={
-            CONF_EXTENSIONS: "103: Oliver\n104: Family",
+            CONF_EXTENSIONS: "103: Alex\n104: Family",
             CONF_PHONEBOOK: "0491570157: Sam",
             CONF_MISSED_TODO: "todo.call_back",
         },
@@ -177,7 +177,7 @@ async def test_missed_calls_go_on_a_to_do_list(
     assert len(items) == 1  # the hidden number and the answered call add nothing
     assert items[0]["summary"].startswith("Call back 0491570157 (Sam) missed ")
     assert items[0]["summary"].endswith("m at Family")
-    assert hass.states.get("sensor.oliver_missed_calls_today").state == "0"
+    assert hass.states.get("sensor.alex_missed_calls_today").state == "0"
 
     # Calling Sam back ticks the item off.
     await pbx.send(f"OG 0004  {_hm(2)}  002   00:01:00  103   0491570157\r\n")
@@ -187,7 +187,7 @@ async def test_missed_calls_go_on_a_to_do_list(
     fail = True
     await pbx.send(f"IC 0005  {_hm(1)}  001                 103   0491570158   0:21  NO ANSWER\r\n")
     await _wait(hass, lambda: "Couldn't update the missed-call list" in caplog.text)
-    assert hass.states.get("sensor.oliver_missed_calls_today").state == "1"
+    assert hass.states.get("sensor.alex_missed_calls_today").state == "1"
     assert await hass.config_entries.async_unload(entry.entry_id)
 
 

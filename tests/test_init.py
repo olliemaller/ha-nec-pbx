@@ -97,7 +97,7 @@ async def _setup(
         title="Home phones",
         data={CONF_HOST: "127.0.0.1", CONF_PORT: pbx.port},
         options={
-            CONF_EXTENSIONS: "103: Oliver\n104: Family",
+            CONF_EXTENSIONS: "103: Alex\n104: Family",
             CONF_PHONEBOOK: "0491570156: Alex\n0491570157: Sam",
         },
         unique_id=f"127.0.0.1:{pbx.port}",
@@ -135,7 +135,7 @@ async def test_calls_update_sensors_and_fire_events(hass: HomeAssistant, pbx: Fa
     await _wait(hass, lambda: len(calls) == 2)
 
     assert calls[0].data["caller_name"] == "Alex"
-    assert calls[0].data["station_name"] == "Oliver"
+    assert calls[0].data["station_name"] == "Alex"
     assert calls[0].data["duration"] == 155
     assert calls[0].data["entry_id"] == entry.entry_id
     assert len(missed) == 1
@@ -149,8 +149,8 @@ async def test_calls_update_sensors_and_fire_events(hass: HomeAssistant, pbx: Fa
     assert hass.states.get("sensor.home_phones_calls_today").state == "2"
     assert hass.states.get("sensor.home_phones_missed_calls_today").state == "1"
     assert hass.states.get("sensor.home_phones_recent_calls").state == "2"
-    oliver = hass.states.get("sensor.oliver_last_call")
-    assert oliver.attributes["caller_name"] == "Alex"
+    alex = hass.states.get("sensor.alex_last_call")
+    assert alex.attributes["caller_name"] == "Alex"
     raw = hass.states.get("sensor.home_phones_last_call_log_line")
     assert "NO ANSWER" in raw.state
 
@@ -334,7 +334,7 @@ async def test_extension_and_line_devices_and_totals(hass: HomeAssistant, pbx: F
         title="Home phones",
         data={CONF_HOST: "127.0.0.1", CONF_PORT: pbx.port},
         options={
-            CONF_EXTENSIONS: "103: Oliver\n104: Family",
+            CONF_EXTENSIONS: "103: Alex\n104: Family",
             CONF_PHONEBOOK: "0491570156: Alex",
             CONF_LINES: "001: Main line",
         },
@@ -358,21 +358,21 @@ async def test_extension_and_line_devices_and_totals(hass: HomeAssistant, pbx: F
         for device in dr.async_entries_for_config_entry(devices, entry.entry_id)
         for ident in device.identifiers
     }
-    oliver = by_id[(DOMAIN, f"{entry.entry_id}_extension_103")]
+    alex = by_id[(DOMAIN, f"{entry.entry_id}_extension_103")]
     system = by_id[(DOMAIN, entry.entry_id)]
-    assert oliver.name == "Oliver"
-    assert oliver.via_device_id == system.id
+    assert alex.name == "Alex"
+    assert alex.via_device_id == system.id
 
     # A device still in the options can't be deleted; one taken out can.
     from custom_components.nec_pbx import async_remove_config_entry_device
 
-    assert not await async_remove_config_entry_device(hass, entry, oliver)
+    assert not await async_remove_config_entry_device(hass, entry, alex)
     assert not await async_remove_config_entry_device(hass, entry, system)
     entry.runtime_data.extensions.pop("103")
-    assert await async_remove_config_entry_device(hass, entry, oliver)
-    assert hass.states.get("sensor.oliver_calls_today").state == "2"
+    assert await async_remove_config_entry_device(hass, entry, alex)
+    assert hass.states.get("sensor.alex_calls_today").state == "2"
     # Talk time is shown in minutes.
-    assert float(hass.states.get("sensor.oliver_talk_time_today").state) == pytest.approx(
+    assert float(hass.states.get("sensor.alex_talk_time_today").state) == pytest.approx(
         (155 + 40) / 60
     )
     assert hass.states.get("sensor.family_calls_today").state == "1"
@@ -387,9 +387,9 @@ async def test_extension_and_line_devices_and_totals(hass: HomeAssistant, pbx: F
         155 / 60
     )
     assert hass.states.get("sensor.home_phones_unknown_callers_today").state == "1"
-    oliver_event = hass.states.get("event.oliver_call")
-    assert oliver_event.attributes["event_type"] == "incoming"
-    assert oliver_event.attributes["number"] == "0491570199"
+    alex_event = hass.states.get("event.alex_call")
+    assert alex_event.attributes["event_type"] == "incoming"
+    assert alex_event.attributes["number"] == "0491570199"
 
     calendar = hass.data["entity_components"]["calendar"].get_entity(
         "calendar.home_phones_call_history"
@@ -441,7 +441,7 @@ async def test_phonebook_from_todo_list_and_save_caller(hass: HomeAssistant, pbx
         domain=DOMAIN,
         title="Home phones",
         data={CONF_HOST: "127.0.0.1", CONF_PORT: pbx.port},
-        options={CONF_EXTENSIONS: "103: Oliver", CONF_PHONEBOOK_TODO: "todo.phonebook"},
+        options={CONF_EXTENSIONS: "103: Alex", CONF_PHONEBOOK_TODO: "todo.phonebook"},
         unique_id=f"127.0.0.1:{pbx.port}",
     )
     entry.add_to_hass(hass)

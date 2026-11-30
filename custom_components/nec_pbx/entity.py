@@ -74,7 +74,7 @@ class NecPbxEntity(Entity):
         sub_device: tuple[str, str, str] | None = None,
     ) -> None:
         """``sub_device`` = (kind, number, name) puts the entity on its own
-        device under the phone system, e.g. ("extension", "103", "Oliver")."""
+        device under the phone system, e.g. ("extension", "103", "Alex")."""
         self._entry = entry
         self._attr_unique_id = f"{entry.entry_id}_{key}"
         if sub_device is None:
