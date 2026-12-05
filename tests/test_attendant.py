@@ -626,6 +626,9 @@ async def test_api_edge_cases(hass: HomeAssistant, engine: FakeEngine) -> None:
         await AttendantApi(session, engine.url, "wrong").status()
     with pytest.raises(AttendantError):
         await api.set_message_status("nope", "done")  # 404
+    with pytest.raises(AttendantError):  # stays one path segment, not /api/settings
+        await api.set_message_status("x/../../settings", "done")
+    assert engine.requests[-1][1] == "/api/messages/x/../../settings"
 
     engine.status = ["not", "a", "status"]  # type: ignore[assignment]
     with pytest.raises(AttendantError):

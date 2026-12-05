@@ -14,6 +14,7 @@ import json
 import logging
 import time
 from typing import TYPE_CHECKING, Any
+from urllib.parse import quote
 
 import aiohttp
 from homeassistant.core import HomeAssistant
@@ -136,7 +137,8 @@ class AttendantApi:
 
     async def set_message_status(self, message_id: str, status: str) -> None:
         """POST /api/messages/{id} {"status": "done"|"new"}."""
-        await self._request("POST", f"/api/messages/{message_id}", body={"status": status})
+        path = f"/api/messages/{quote(message_id, safe='')}"  # the id comes from an action call
+        await self._request("POST", path, body={"status": status})
 
 
 @dataclass
