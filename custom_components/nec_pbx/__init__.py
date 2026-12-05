@@ -588,9 +588,8 @@ async def async_setup_entry(hass: HomeAssistant, entry: NecPbxConfigEntry) -> bo
             hass, attendant.async_listen(), "nec_pbx AI attendant events"
         )
 
-    @callback
-    def _save_now() -> None:
-        hass.async_create_task(store.async_save(_seen_data()))
+    async def _save_now() -> None:
+        await store.async_save(_seen_data())
 
     entry.async_on_unload(_save_now)
 
