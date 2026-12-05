@@ -203,6 +203,8 @@ async def test_diagnostics_mask_numbers(hass: HomeAssistant, pbx: FakePbx) -> No
     text = str(diag)
     assert "0491570156" not in text
     assert "0491xxxxxx" in text
+    assert "Alex" not in text and "Family" not in text
+    assert diag["extensions"] == {"103": "**REDACTED**", "104": "**REDACTED**"}
     assert diag["connection"]["connected"] is True
     assert diag["recent"][0]["station"] == "103"
 
