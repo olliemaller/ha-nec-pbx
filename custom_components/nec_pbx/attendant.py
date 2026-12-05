@@ -14,6 +14,7 @@ import json
 import logging
 import time
 from typing import TYPE_CHECKING, Any
+from urllib.parse import quote
 
 import aiohttp
 from homeassistant.core import HomeAssistant
@@ -136,7 +137,8 @@ class AttendantApi:
 
     async def set_message_status(self, message_id: str, status: str) -> None:
         """POST /api/messages/{id} {"status": "done"|"new"}."""
-        await self._request("POST", f"/api/messages/{message_id}", body={"status": status})
+        path = f"/api/messages/{quote(message_id, safe='')}"  # the id comes from an action call
+        await self._request("POST", path, body={"status": status})
 
 
 @dataclass
@@ -264,7 +266,9 @@ class AttendantCoordinator(DataUpdateCoordinator[AttendantData]):
                 data = replace(data, status={**data.status, "active_calls": active})
             self.async_set_updated_data(data)
         # The engine has the full picture (outcome, timings); fetch it.
-        self.hass.async_create_task(self.async_request_refresh())
+        self.config_entry.async_create_background_task(
+            self.hass, self.async_request_refresh(), "nec_pbx AI attendant refresh"
+        )
 
     async def async_listen(self) -> None:
         """Keep the event websocket open, reconnecting with backoff (5 s doubling to 5 min).
@@ -296,6 +300,9 @@ class AttendantCoordinator(DataUpdateCoordinator[AttendantData]):
                 _LOGGER.debug("AI attendant events refused (HTTP %s)", err.status)
             except (aiohttp.ClientError, TimeoutError) as err:
                 _LOGGER.debug("AI attendant events unavailable: %s", err)
+            except Exception:
+                # Anything else would end the task silently; log it and reconnect.
+                _LOGGER.exception("AI attendant events failed; reconnecting")
             if self.events_connected:
                 _LOGGER.debug("AI attendant events disconnected; polling every 30 seconds")
                 self.events_connected = False

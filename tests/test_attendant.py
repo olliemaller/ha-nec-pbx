@@ -25,6 +25,7 @@ from custom_components.nec_pbx import async_remove_config_entry_device
 from custom_components.nec_pbx.attendant import (
     AttendantApi,
     AttendantAuthError,
+    AttendantCoordinator,
     AttendantError,
     normalise_url,
     valid_url,
@@ -447,6 +448,32 @@ async def test_live_events_over_the_websocket(
     assert await hass.config_entries.async_unload(entry.entry_id)
 
 
+# aiohttp re-arms the heartbeat of a socket the client closed while it reads the reply.
+@pytest.mark.parametrize("expected_lingering_timers", [True])
+async def test_listener_survives_an_unexpected_error(
+    hass: HomeAssistant,
+    pbx: FakePbx,  # noqa: F811
+    engine: FakeEngine,
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    calls = 0
+    original = AttendantCoordinator.async_request_refresh
+
+    async def flaky(self: AttendantCoordinator) -> None:
+        nonlocal calls
+        calls += 1
+        if calls == 1:
+            raise RuntimeError("boom")
+        await original(self)
+
+    with patch.object(AttendantCoordinator, "async_request_refresh", flaky):
+        entry = await _setup(hass, pbx, engine)
+        coordinator = entry.runtime_data.attendant
+        await _wait(hass, lambda: calls >= 2 and coordinator.events_connected)
+    assert "AI attendant events failed; reconnecting" in caplog.text
+    assert await hass.config_entries.async_unload(entry.entry_id)
+
+
 async def test_websocket_refused_keeps_polling(
     hass: HomeAssistant,
     pbx: FakePbx,  # noqa: F811
@@ -626,6 +653,9 @@ async def test_api_edge_cases(hass: HomeAssistant, engine: FakeEngine) -> None:
         await AttendantApi(session, engine.url, "wrong").status()
     with pytest.raises(AttendantError):
         await api.set_message_status("nope", "done")  # 404
+    with pytest.raises(AttendantError):  # stays one path segment, not /api/settings
+        await api.set_message_status("x/../../settings", "done")
+    assert engine.requests[-1][1] == "/api/messages/x/../../settings"
 
     engine.status = ["not", "a", "status"]  # type: ignore[assignment]
     with pytest.raises(AttendantError):

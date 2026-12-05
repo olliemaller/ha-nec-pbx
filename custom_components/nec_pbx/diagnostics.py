@@ -1,4 +1,4 @@
-"""Diagnostics for NEC PBX: raw SMDR lines with phone numbers masked."""
+"""Diagnostics for NEC PBX: raw SMDR lines with phone numbers masked, no names."""
 
 from __future__ import annotations
 
@@ -78,7 +78,7 @@ async def async_get_config_entry_diagnostics(
             "lines_received": client.lines_received,
             "last_error": client.last_error,
         },
-        "extensions": data.extensions,
+        "extensions": {ext: "**REDACTED**" for ext in data.extensions},
         "phonebook_entries": len(data.phonebook),
         "unreadable_lines": data.unparsed_lines,
         "repeated_lines": data.replayed_lines,
@@ -104,7 +104,7 @@ async def async_get_config_entry_diagnostics(
                 **{
                     k: v
                     for k, v in r.as_dict().items()
-                    if k not in ("raw", "number", "caller_name")
+                    if k not in ("raw", "number", "caller_name", "station_name")
                 },
                 "raw": _mask(r.raw),
                 "number": _mask(r.number),
