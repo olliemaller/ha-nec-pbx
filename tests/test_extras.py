@@ -64,8 +64,8 @@ async def test_talk_time_counts_answered_calls_only(hass: HomeAssistant, pbx: Fa
             "Alex called Sam (0491570157), 1 min",
         ),
         (
-            {"missed": False, "direction": "internal", "station_name": "Pantry"},
-            "internal call from Pantry",
+            {"missed": False, "direction": "internal", "station_name": "Lounge"},
+            "internal call from Lounge",
         ),
         ({"missed": False, "direction": "outgoing"}, "outgoing call"),
     ],

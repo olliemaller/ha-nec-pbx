@@ -81,11 +81,11 @@ async def test_reconfigure(hass: HomeAssistant) -> None:
         assert result["type"] is FlowResultType.FORM
         with patch(PROBE, AsyncMock()):
             result = await hass.config_entries.flow.async_configure(
-                result["flow_id"], {CONF_HOST: "192.168.0.11", CONF_PORT: 4001}
+                result["flow_id"], {CONF_HOST: "192.0.2.11", CONF_PORT: 4001}
             )
     assert result["type"] is FlowResultType.ABORT
     assert result["reason"] == "reconfigure_successful"
-    assert entry.data[CONF_HOST] == "192.168.0.11"
+    assert entry.data[CONF_HOST] == "192.0.2.11"
 
 
 async def test_reconfigure_unchanged_does_not_probe(hass: HomeAssistant) -> None:
@@ -116,17 +116,17 @@ async def test_reconfigure_updates_the_unique_id(hass: HomeAssistant) -> None:
     with patch(SETUP, AsyncMock(return_value=True)), patch(PROBE, AsyncMock()):
         result = await entry.start_reconfigure_flow(hass)
         result = await hass.config_entries.flow.async_configure(
-            result["flow_id"], {CONF_HOST: "192.168.0.11", CONF_PORT: 4002}
+            result["flow_id"], {CONF_HOST: "192.0.2.11", CONF_PORT: 4002}
         )
     assert result["reason"] == "reconfigure_successful"
-    assert entry.unique_id == "192.168.0.11:4002"
+    assert entry.unique_id == "192.0.2.11:4002"
 
 
 async def test_reconfigure_to_another_entrys_address_is_aborted(hass: HomeAssistant) -> None:
     other = MockConfigEntry(
         domain=DOMAIN,
-        data={CONF_HOST: "192.168.0.11", CONF_PORT: 4001},
-        unique_id="192.168.0.11:4001",
+        data={CONF_HOST: "192.0.2.11", CONF_PORT: 4001},
+        unique_id="192.0.2.11:4001",
     )
     other.add_to_hass(hass)
     entry = MockConfigEntry(
@@ -139,7 +139,7 @@ async def test_reconfigure_to_another_entrys_address_is_aborted(hass: HomeAssist
     with patch(SETUP, AsyncMock(return_value=True)), patch(PROBE, probe):
         result = await entry.start_reconfigure_flow(hass)
         result = await hass.config_entries.flow.async_configure(
-            result["flow_id"], {CONF_HOST: "192.168.0.11", CONF_PORT: 4001}
+            result["flow_id"], {CONF_HOST: "192.0.2.11", CONF_PORT: 4001}
         )
     assert result["type"] is FlowResultType.ABORT
     assert result["reason"] == "already_configured"

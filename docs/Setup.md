@@ -30,8 +30,6 @@ An Australian SL2100 (software 5.21) with eight analogue extensions, two Telstra
 | 35-02-09 | Extension number |
 | 35-01 summaries | Off |
 
-The Home Assistant options for that system list one room per extension (`101: Rumpus` to `108: Study`) and the family's mobiles in the phonebook.
-
 ## 2. Add the integration
 
 [![Add integration](https://my.home-assistant.io/badges/config_flow_start.svg)](https://my.home-assistant.io/redirect/config_flow_start/?domain=nec_pbx)
@@ -53,7 +51,7 @@ Open the integration and choose **Configure**. Enter one entry per line as `numb
 **Extensions:** each one gets its own *last call* sensor.
 
 ```
-101: Rumpus
+101: Lounge
 103: Alex
 104: Family
 ```

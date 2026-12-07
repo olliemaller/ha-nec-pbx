@@ -46,7 +46,7 @@ async def test_reconfigure_cannot_connect(hass: HomeAssistant) -> None:
         result = await entry.start_reconfigure_flow(hass)
         with patch(PROBE, AsyncMock(side_effect=OSError)):
             result = await hass.config_entries.flow.async_configure(
-                result["flow_id"], {CONF_HOST: "192.168.0.11", CONF_PORT: 4001}
+                result["flow_id"], {CONF_HOST: "192.0.2.11", CONF_PORT: 4001}
             )
     assert result["type"] is FlowResultType.FORM
     assert result["errors"] == {"base": "cannot_connect"}
@@ -74,13 +74,13 @@ async def test_options_check_freepbx_login(
             {
                 CONF_EXTENSIONS: "",
                 CONF_PHONEBOOK: "",
-                CONF_AMI_HOST: " 192.168.0.20 ",
+                CONF_AMI_HOST: " 192.0.2.20 ",
                 CONF_AMI_PORT: 5038,
                 CONF_AMI_USER: "homeassistant",
                 CONF_AMI_SECRET: "s3cret",
             },
         )
-    login.assert_awaited_once_with("192.168.0.20", 5038, "homeassistant", "s3cret")
+    login.assert_awaited_once_with("192.0.2.20", 5038, "homeassistant", "s3cret")
     if errors is None:
         assert result["type"] is FlowResultType.CREATE_ENTRY
     else:
@@ -89,7 +89,7 @@ async def test_options_check_freepbx_login(
 
 async def test_options_never_send_the_secret_and_keep_it_when_blank(hass: HomeAssistant) -> None:
     saved = {
-        CONF_AMI_HOST: "192.168.0.20",
+        CONF_AMI_HOST: "192.0.2.20",
         CONF_AMI_PORT: 5038,
         CONF_AMI_USER: "homeassistant",
         CONF_AMI_SECRET: "s3cret",
@@ -117,7 +117,7 @@ async def test_options_never_send_the_secret_and_keep_it_when_blank(hass: HomeAs
         result = await hass.config_entries.options.async_configure(
             result["flow_id"], {**saved, CONF_AMI_USER: "ha2", CONF_AMI_SECRET: ""}
         )
-    login.assert_awaited_once_with("192.168.0.20", 5038, "ha2", "s3cret")
+    login.assert_awaited_once_with("192.0.2.20", 5038, "ha2", "s3cret")
     assert entry.options[CONF_AMI_SECRET] == "s3cret"
 
 

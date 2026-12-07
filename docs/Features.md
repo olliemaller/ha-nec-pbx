@@ -1,6 +1,6 @@
 # Features
 
-The phone system is one device, named after the integration (for example *House phones*). Each extension you name gets its own device under it (for example *Oliver*), and so does each outside line you name.
+The phone system is one device, named after the integration (for example *House phones*). Each extension you name gets its own device under it (for example *Sam*), and so does each outside line you name.
 
 ## Sensors
 
@@ -69,7 +69,7 @@ If you run the separate [nec-ai-attendant](https://github.com/olliemaller/nec-ai
 | `number` | `0491570006` | Outside number. Ends in `X` if the phone system hides digits. |
 | `caller_name` | `Mum` | From the phonebook |
 | `station` | `103` | The extension |
-| `station_name` | `Oliver` | From the extensions list |
+| `station_name` | `Sam` | From the extensions list |
 | `duration` | `155` | Seconds talking |
 | `ring_time` | `12` | Seconds ringing, when the phone system reports it |
 | `trunk` | `001` | The outside line |
@@ -98,7 +98,7 @@ Each event carries `start`, `number`, `caller_name`, `station`, `station_name`, 
 
 ## Logbook
 
-Every call gets a line in the logbook under the phone system's name, for example *House phones: missed call from Sam (0491570157) to Family, rang 21 s* or *House phones: Oliver called Alex (0491570156), 2 min 35 s*. Calls the phone system replays after a reconnect don't add logbook lines.
+Every call gets a line in the logbook under the phone system's name, for example *House phones: missed call from Sam (0491570157) to Family, rang 21 s* or *House phones: Kitchen called Alex (0491570156), 2 min 35 s*. Calls the phone system replays after a reconnect don't add logbook lines.
 
 ## Repairs
 
