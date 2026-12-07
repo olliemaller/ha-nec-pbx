@@ -1,5 +1,16 @@
 # Changelog
 
+## 0.10.3
+
+Released 7 December 2026. Needs aionecpbx 0.2.5. Security and reliability fixes.
+
+- The FreePBX connection refuses values with line breaks in them, so a value can't add extra manager commands (aionecpbx 0.2.5).
+- The message id is encoded in the AI attendant address when a message is marked done.
+- Diagnostics no longer include extension names or the station names on call records.
+- The AI attendant event listener logs an unexpected error and reconnects instead of stopping, and the refresh after each event runs as a tracked task.
+- The seen call lines are saved before the integration finishes unloading.
+- Docs and tests use made-up names and example addresses.
+
 ## 0.10.2
 
 Released 30 November 2026.

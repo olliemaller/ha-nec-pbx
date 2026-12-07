@@ -696,6 +696,11 @@ async def test_events_update_before_the_engine_is_asked(
 ) -> None:
     entry = await _setup(hass, pbx, engine)
     coordinator = entry.runtime_data.attendant
+    # Let the event stream connect first: its catch-up refresh must not land in the
+    # patch window below. It looks the method up before events_connected turns on.
+    async with asyncio.timeout(3):
+        await engine.ws_connected.wait()
+    await _wait(hass, lambda: coordinator.events_connected)
     with patch.object(coordinator, "async_request_refresh", AsyncMock()) as refresh:
         coordinator.handle_event({"type": "call_started", "data": {}})
         await hass.async_block_till_done()
