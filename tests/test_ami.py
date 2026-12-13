@@ -199,7 +199,9 @@ async def test_ringing_answered_ended(hass: HomeAssistant, ami) -> None:
     await fake.event(Event="Hangup", Uniqueid="1.1", Linkedid="1.1")
     await _wait(hass, lambda: hass.states.get("binary_sensor.home_phones_on_a_call").state == "off")
     assert hass.states.get("event.home_phones_live_call").attributes["event_type"] == "ended"
-    assert hass.states.get("sensor.home_phones_current_caller").state == "none"
+    assert (
+        hass.states.get("sensor.home_phones_current_caller").state == "unknown"
+    )  # nobody is ringing
     assert await hass.config_entries.async_unload(entry.entry_id)
 
 
@@ -257,9 +259,8 @@ async def test_wrong_ami_password_stops_trying(hass: HomeAssistant, ami) -> None
     pbx, fake = ami
     entry = await _setup(hass, pbx, fake, secret="wrong")
     client = entry.runtime_data.ami
-    await _wait(
-        hass, lambda: client.last_error is not None and client.last_error.startswith("login")
-    )
+    await _wait(hass, lambda: client.auth_failed)  # after one retry
+    assert client.last_error.startswith("login")
     assert hass.states.get("binary_sensor.home_phones_freepbx_connection").state == "off"
 
     # Home Assistant asks for the login again.
@@ -298,6 +299,40 @@ async def test_reauth_freepbx_unreachable(hass: HomeAssistant, ami) -> None:
     for e in hass.config_entries.async_entries(DOMAIN):
         if e.state is ConfigEntryState.LOADED:
             await hass.config_entries.async_unload(e.entry_id)
+
+
+async def test_reauth_aborts_once_freepbx_is_turned_off(hass: HomeAssistant, ami) -> None:
+    pbx, fake = ami
+    entry = await _setup(hass, pbx, fake)
+    options = {k: v for k, v in entry.options.items() if k != CONF_AMI_HOST}
+    hass.config_entries.async_update_entry(entry, options=options)
+    await hass.async_block_till_done()
+    result = await entry.start_reauth_flow(hass)
+    assert result["reason"] == "ami_not_configured"
+
+
+async def test_tls_option_connects_with_tls(hass: HomeAssistant, ami) -> None:
+    import ssl
+    from unittest.mock import patch
+
+    from custom_components.nec_pbx.const import CONF_AMI_TLS
+
+    pbx, fake = ami
+    entry = await _setup(hass, pbx, fake)
+    assert entry.runtime_data.ami._ssl is None
+    # The fake speaks plain text, so the reloaded client isn't started.
+    with (
+        patch("custom_components.nec_pbx.config_flow.async_test_login") as login,
+        patch("custom_components.nec_pbx.AmiClient.start"),
+    ):
+        result = await hass.config_entries.options.async_init(entry.entry_id)
+        result = await hass.config_entries.options.async_configure(
+            result["flow_id"], {**entry.options, CONF_AMI_TLS: True}
+        )
+        await hass.async_block_till_done()
+    assert result["type"] == "create_entry"
+    assert isinstance(login.await_args.kwargs["ssl"], ssl.SSLContext)
+    assert isinstance(entry.runtime_data.ami._ssl, ssl.SSLContext)
 
 
 @pytest.mark.skipif(

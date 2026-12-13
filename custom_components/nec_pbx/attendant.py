@@ -10,11 +10,12 @@ from __future__ import annotations
 
 import asyncio
 from dataclasses import dataclass, field, replace
+import ipaddress
 import json
 import logging
 import time
 from typing import TYPE_CHECKING, Any
-from urllib.parse import quote
+from urllib.parse import quote, urlsplit
 
 import aiohttp
 from homeassistant.core import HomeAssistant
@@ -31,6 +32,7 @@ from .const import (
     ATTENDANT_TIMEOUT,
     DOMAIN,
     ISSUE_ATTENDANT_AUTH,
+    REAUTH_ATTENDANT,
 )
 
 if TYPE_CHECKING:
@@ -58,6 +60,19 @@ def valid_url(url: str) -> bool:
         if url.startswith(scheme) and len(url) > len(scheme):
             return True
     return False
+
+
+def unencrypted_off_lan(url: str) -> bool:
+    """An http:// address that isn't on the local network: the token would cross
+    other networks unencrypted."""
+    if not url.startswith("http://"):
+        return False
+    host = urlsplit(url).hostname or ""
+    try:
+        return not ipaddress.ip_address(host).is_private
+    except ValueError:
+        local = (".local", ".lan", ".home.arpa", ".internal")
+        return "." in host and not host.endswith(local)
 
 
 class AttendantApi:
@@ -183,15 +198,8 @@ class AttendantCoordinator(DataUpdateCoordinator[AttendantData]):
             )
         except AttendantAuthError as err:
             self.last_error = "token rejected"
-            ir.async_create_issue(
-                self.hass,
-                DOMAIN,
-                self._issue_id,
-                is_fixable=False,
-                severity=ir.IssueSeverity.ERROR,
-                translation_key="attendant_auth",
-                translation_placeholders={"name": self.config_entry.title, "url": self.api.url},
-            )
+            # Ask for the token again; the phone system's call log carries on meanwhile.
+            self.config_entry.async_start_reauth(self.hass, data={REAUTH_ATTENDANT: True})
             raise UpdateFailed(
                 translation_domain=DOMAIN, translation_key="attendant_auth_failed"
             ) from err
@@ -203,7 +211,7 @@ class AttendantCoordinator(DataUpdateCoordinator[AttendantData]):
                 translation_placeholders={"error": str(err)},
             ) from err
         self.last_error = None
-        ir.async_delete_issue(self.hass, DOMAIN, self._issue_id)
+        self.delete_issue()
         if self._answering_set is not None and self._answering_set[0] >= started:
             status = {**status, "answering_outside": self._answering_set[1]}
         messages.sort(key=lambda m: str(m.get("created_at") or ""), reverse=True)
@@ -215,7 +223,7 @@ class AttendantCoordinator(DataUpdateCoordinator[AttendantData]):
         )
 
     def delete_issue(self) -> None:
-        """Clear the token Repairs issue (on unload)."""
+        """Clear the token Repairs issue raised by versions before 0.11."""
         ir.async_delete_issue(self.hass, DOMAIN, self._issue_id)
 
     async def async_set_answering(self, enabled: bool) -> None:

@@ -55,7 +55,7 @@
 | **Totals** | Calls, missed calls and talk time for today, this week and this month, the longest call today and unknown callers today. Calls, missed calls and talk time today for each extension. |
 | **Missed-call list** | Optional: each missed call goes on a Home Assistant to-do list as "Call back ...", and is ticked off when you call that number back. |
 | **Call history** | Every call on a calendar, kept across restarts. |
-| **Live from FreePBX** | Optional: ringing, on a call, who's calling, do-not-disturb switches, and a blueprint that announces callers on your speakers. |
+| **Live from FreePBX** | Optional: ringing, on a call, who's calling, do-not-disturb switches, and a blueprint that announces callers on your speakers. Only real calls ring: a FreePBX phone dialling out doesn't. The connection is checked with a `Ping` every minute and reconnects by itself, and can use TLS. [Setup](https://github.com/olliemaller/ha-nec-pbx/blob/main/docs/Setup.md). |
 | **Daily counts** | Calls today, missed calls today and talk time today, reset at midnight. Calls the phone system prints again after a reconnect or restart are never counted twice. |
 | **Logbook** | A readable line for every call, like *missed call from Sam to Family, rang 21 s*. |
 | **Repairs** | A warning if the call log has been unreachable for 10 minutes, cleared by itself when it's back. |
@@ -64,7 +64,7 @@
 | **[Automations](https://github.com/olliemaller/ha-nec-pbx/blob/main/docs/Automations.md)** | `nec_pbx_call` and `nec_pbx_missed_call` events with everything about the call. |
 | **Fast and local** | Pushed from the phone system the moment a call ends. Notices a dead connection within about 90 seconds and reconnects by itself. No cloud. |
 | **Both NEC layouts** | Reads the `IC/OG` layout and the SV9100-style `PIN/POT/PTRS/IVIN` layout, with day/month or month/day dates (automatic, or set it under **Configure**). |
-| **Private diagnostics** | Phone numbers are masked in diagnostics, so you can share them safely. |
+| **Private by default** | Callers' numbers and names stay out of the recorder database, and diagnostics and debug logs mask them, so you can share them safely. One recorder exclude keeps **Current caller** and the call events out too: see [Privacy](https://github.com/olliemaller/ha-nec-pbx/blob/main/docs/Troubleshooting.md#privacy). |
 | **AI attendant** | Optional, off by default: see below. |
 
 ## Quick start
@@ -87,7 +87,7 @@ If you run [nec-ai-attendant](https://github.com/olliemaller/nec-ai-attendant), 
 
 plus the `nec_pbx.attendant_mark_message_done` and `nec_pbx.attendant_set_answering` actions, and blueprints that announce calls it puts through on each extension's speakers and notify your phone of new messages. It updates live over the engine's event websocket and checks every 30 seconds as well. The engine fires its own `nec_ai_attendant_call` event, so this integration doesn't repeat it.
 
-Nothing changes until you turn it on, and the phone system keeps working if the engine is off. [How to set it up](https://github.com/olliemaller/ha-nec-pbx/blob/main/docs/AI-attendant.md). See also the [dashboard](https://github.com/olliemaller/nec-ai-attendant-dashboard) the [write-up](https://github.com/olliemaller/nec-ai-attendant-writeup) of how it was built, and the [AI phone attendant page](https://maller.com.au/projects/ai-phone-attendant/) on maller.com.au.
+If the engine's token changes, Home Assistant asks for the new one in a reauthentication notification. Nothing changes until you turn it on, and the phone system keeps working if the engine is off. [How to set it up](https://github.com/olliemaller/ha-nec-pbx/blob/main/docs/AI-attendant.md). See also the [dashboard](https://github.com/olliemaller/nec-ai-attendant-dashboard) the [write-up](https://github.com/olliemaller/nec-ai-attendant-writeup) of how it was built, and the [AI phone attendant page](https://maller.com.au/projects/ai-phone-attendant/) on maller.com.au.
 
 ## Help and contributing
 

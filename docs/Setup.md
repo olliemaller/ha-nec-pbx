@@ -95,7 +95,7 @@ To keep a list of people to call back, make another to-do list (for example *Cal
    - **Deny**: `0.0.0.0/0.0.0.0`. **Permit**: Home Assistant's address, for example `192.168.1.50/255.255.255.255`.
    - **Read**: `call` and `system`. **Write**: `system` (only needed for do-not-disturb).
    - Submit, then **Apply Config**.
-2. In Home Assistant, **Configure** the NEC PBX integration and fill in the FreePBX address, port (5038), manager user and password. To get do-not-disturb switches, list the extensions, for example `901, 902`. The options check the login before saving. The saved password is never shown again: leave the field empty to keep it.
+2. In Home Assistant, **Configure** the NEC PBX integration and fill in the FreePBX address, port (5038), manager user and password. To get do-not-disturb switches, list the extensions, for example `901, 902`. The options check the login before saving. The saved password is never shown again: leave the field empty to keep it. To use Asterisk's manager over TLS, turn on **Use TLS** and use its TLS port (usually 5039).
 
 If the secret changes in FreePBX later, Home Assistant shows a **Reauthenticate** notification for NEC PBX. Open it, enter the new manager user and secret, and live calls come back without a restart.
 

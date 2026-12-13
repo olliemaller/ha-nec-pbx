@@ -10,8 +10,9 @@ on:
     tags: ["v*"]
   workflow_dispatch:
 
+# Read-only by default; only the release job may write tags and releases.
 permissions:
-  contents: write
+  contents: read
 
 concurrency:
   group: release
@@ -20,22 +21,22 @@ concurrency:
 jobs:
   plan:
     runs-on: ubuntu-latest
+    permissions:
+      contents: read
     outputs:
       todo: ${{ steps.plan.outputs.todo }}
       current: ${{ steps.plan.outputs.current }}
     steps:
-      - uses: actions/checkout@v5
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
         with:
           fetch-depth: 0
-      - name: Remove releases whose tag isn't on main (after a history rewrite)
-        env:
-          GH_TOKEN: ${{ github.token }}
+      # Report only: deleting published releases is left to a person.
+      - name: List tags whose commit isn't on main (after a history rewrite)
         run: |
           git fetch --tags --force
           for tag in $(git tag -l 'v*'); do
             if ! git merge-base --is-ancestor "$tag^{commit}" origin/main; then
-              echo "Removing $tag (its commit is no longer on main)"
-              gh release delete "$tag" --cleanup-tag -y || git push origin ":refs/tags/$tag"
+              echo "::warning::$tag points at a commit that is no longer on main"
             fi
           done
       - id: plan
@@ -58,32 +59,39 @@ jobs:
     needs: plan
     if: needs.plan.outputs.todo != '[]'
     runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    env:
+      # Matrix values reach the scripts as variables, never as script text.
+      REL_TAG: ${{ matrix.rel.tag }}
+      REL_SHA: ${{ matrix.rel.sha }}
+      CURRENT: ${{ needs.plan.outputs.current }}
     strategy:
       max-parallel: 1
       matrix:
         rel: ${{ fromJSON(needs.plan.outputs.todo) }}
     steps:
-      - uses: actions/checkout@v5
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
         with:
           fetch-depth: 0
-      - name: Build nec_pbx.zip from ${{ matrix.rel.sha }}
+      - name: Build nec_pbx.zip
         run: |
-          git worktree add /tmp/src ${{ matrix.rel.sha }}
+          git worktree add /tmp/src "$REL_SHA"
           ver=$(jq -r .version /tmp/src/custom_components/nec_pbx/manifest.json)
-          [ "v$ver" = "${{ matrix.rel.tag }}" ] || { echo "manifest at that commit says $ver" >&2; exit 1; }
+          [ "v$ver" = "$REL_TAG" ] || { echo "manifest at that commit says $ver" >&2; exit 1; }
           (cd /tmp/src/custom_components/nec_pbx && zip -r "$GITHUB_WORKSPACE/nec_pbx.zip" . -x '__pycache__/*' '*.pyc')
       - name: Release notes from CHANGELOG.md
         run: |
-          v=${{ matrix.rel.tag }}; v=${v#v}
+          v=${REL_TAG#v}
           awk -v v="## $v" '$0==v{f=1;next} /^## /{f=0} f' CHANGELOG.md > notes.md
           [ -s notes.md ] || echo "See CHANGELOG.md." > notes.md
       - name: Publish
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          v=${{ matrix.rel.tag }}; v=${v#v}
-          latest=false; [ "${{ matrix.rel.tag }}" = "${{ needs.plan.outputs.current }}" ] && latest=true
+          v=${REL_TAG#v}
+          latest=false; [ "$REL_TAG" = "$CURRENT" ] && latest=true
           # Create the tag with git first (clearer errors than the releases API), then the release on it.
-          git push origin "${{ matrix.rel.sha }}:refs/tags/${{ matrix.rel.tag }}" || git ls-remote --exit-code origin "refs/tags/${{ matrix.rel.tag }}"
-          gh release create ${{ matrix.rel.tag }} nec_pbx.zip --verify-tag \
+          git push origin "$REL_SHA:refs/tags/$REL_TAG" || git ls-remote --exit-code origin "refs/tags/$REL_TAG"
+          gh release create "$REL_TAG" nec_pbx.zip --verify-tag \
             --title "${v}" --notes-file notes.md --latest=$latest

@@ -1,5 +1,26 @@
 # Changelog
 
+## 0.11.0
+
+Needs aionecpbx 0.3.0. Bug, privacy and security fixes from a code audit.
+
+- Fixed: a call whose caller or extension name holds a column title, such as "PETROL STATION", was skipped as a header, with no event, count or history (aionecpbx 0.3.0).
+- Fixed: a partly hidden number ("0412XXXXXX") took the name of the first phonebook entry with that prefix. It now only gets a name when the visible digits lead to exactly one.
+- Fixed: a start time printed with seconds was read as the call's duration; a name such as "LOST DOGS HOME" marked an answered call as missed; a phonebook name with a comma ("Smith, Sam") was cut short.
+- FreePBX: the connection is checked with a `Ping` every minute, so a FreePBX that disappears without closing the connection is noticed. The live-call entities go unavailable until it reconnects.
+- FreePBX: calls made from FreePBX's own phones no longer show as ringing.
+- FreePBX: the do-not-disturb switch also sets FreePBX's do-not-disturb hint, so phone lamps follow (needs write access to `call`). Turning it off now reports an error when FreePBX refuses.
+- FreePBX: a rejected login is tried once more after a minute before asking you to log in again.
+- FreePBX: new **Use TLS** option for Asterisk's manager over TLS.
+- Privacy: callers' numbers and names are no longer written to the recorder database by the *last call* sensors, the call event entities and **Current caller**. The bus events no longer carry the raw call-log line. Debug logs mask numbers and names. See [Privacy](docs/Troubleshooting.md#privacy) for a recorder exclude that covers the rest.
+- Privacy: diagnostics also mask names in call-log lines, and leave out the AI attendant address and addresses in error messages.
+- **Current caller** has no value (unknown) when nobody is ringing, instead of the text `none`.
+- A rejected AI attendant token now opens a reauthentication flow for the token instead of a Repairs issue. Home Assistant logs a warning when the attendant address uses `http://` and isn't on the local network.
+- `save_caller` needs `config_entry_id` when more than one phone system is set up.
+- Reauthentication stops cleanly if FreePBX was taken out of the options meanwhile.
+- The integration is a hub, since it adds devices for extensions, lines and the attendant.
+- Release workflow: read-only token by default and write only for the release job, no automatic deletion of releases, actions pinned to commits, Dependabot for actions and pip.
+
 ## 0.10.3
 
 Released 7 December 2026. Needs aionecpbx 0.2.5. Security and reliability fixes.

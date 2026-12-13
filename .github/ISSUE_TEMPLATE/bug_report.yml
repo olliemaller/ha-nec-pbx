@@ -22,4 +22,4 @@ body:
     id: diag
     attributes:
       label: Diagnostics and logs
-      description: Attach diagnostics from the integration's ⋮ menu (phone numbers are masked) and any debug logs.
+      description: Attach diagnostics from the integration's ⋮ menu (numbers and names are masked) and any debug logs. Debug logs mask call-log lines too, but read them before posting.

@@ -16,7 +16,7 @@ The phone system is one device, named after the integration (for example *House 
 | Recent calls | Number of calls in the list | `calls` attribute: the last 20 |
 | Last call log line | The raw line from the phone system | Diagnostic, for checking the parser. Disabled by default because it holds callers' numbers; turn it on from the entity's settings |
 
-The *last call* sensors and the daily totals keep their values over a restart. The recent-calls list and the connection counters aren't written to the recorder database, because they change with every call.
+The *last call* sensors and the daily totals keep their values over a restart. The recent-calls list and the connection counters aren't written to the recorder database, because they change with every call. Callers' numbers and names aren't written there either; see [Privacy](Troubleshooting.md#privacy).
 
 ### On each extension's device
 
@@ -49,7 +49,7 @@ The NEC's call log only reports a call once it has ended. If your calls also go 
 |---|---|
 | Ringing | On while a call is ringing, with `number`, `caller_name` and `extension` |
 | On a call | On while a call is answered |
-| Current caller | Who's ringing (phonebook name, caller ID name or number), or `none` |
+| Current caller | Who's ringing (phonebook name, caller ID name or number); unknown when nobody is |
 | Live call | Event entity: `ringing`, `answered`, `ended` |
 | Do not disturb *extension* | A switch per extension you list: FreePBX's do-not-disturb, the same as dialling \*76. FreePBX says straight away when it changes from a phone. An extension you've also named gets the switch on its own device, named "Do not disturb" |
 | FreePBX connection | Diagnostic |
@@ -94,7 +94,7 @@ Each event carries `start`, `number`, `caller_name`, `station`, `station_name`, 
 
 ## Events on the event bus
 
-`nec_pbx_call` for every call, and `nec_pbx_missed_call` for missed ones, with every attribute above plus the raw line. See [Automations](Automations.md).
+`nec_pbx_call` for every call, and `nec_pbx_missed_call` for missed ones, with every attribute above. The raw line isn't included, because it holds names and numbers; it is in the diagnostics, masked. See [Automations](Automations.md) and [Privacy](Troubleshooting.md#privacy).
 
 ## Logbook
 
