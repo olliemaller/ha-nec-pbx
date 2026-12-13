@@ -4,7 +4,6 @@ from __future__ import annotations
 
 import asyncio
 from collections.abc import AsyncIterator
-from datetime import timedelta
 import json
 from typing import Any
 from unittest.mock import AsyncMock, patch
@@ -19,7 +18,7 @@ from homeassistant.helpers import device_registry as dr, issue_registry as ir
 from homeassistant.helpers.aiohttp_client import async_get_clientsession
 from homeassistant.util import dt as dt_util
 import pytest
-from pytest_homeassistant_custom_component.common import MockConfigEntry, async_fire_time_changed
+from pytest_homeassistant_custom_component.common import MockConfigEntry
 
 from custom_components.nec_pbx import async_remove_config_entry_device
 from custom_components.nec_pbx.attendant import (
@@ -508,29 +507,60 @@ async def test_engine_down_leaves_the_phone_system_working(
     assert await hass.config_entries.async_unload(entry.entry_id)
 
 
-async def test_rejected_token_raises_a_repair(
+async def test_rejected_token_asks_for_it_again(
     hass: HomeAssistant,
     pbx: FakePbx,  # noqa: F811
     engine: FakeEngine,
 ) -> None:
     engine.token = "changed"
     entry = await _setup(hass, pbx, engine)
-    issue_id = ISSUE_ATTENDANT_AUTH.format(entry.entry_id)
-    assert ir.async_get(hass).async_get_issue(DOMAIN, issue_id) is not None
     assert hass.states.get(NEW_MESSAGES).state == "unavailable"
     assert entry.runtime_data.attendant.last_error == "token rejected"
-
-    engine.token = TOKEN
-    async_fire_time_changed(hass, dt_util.utcnow() + ATTENDANT_POLL + timedelta(seconds=1))
+    await hass.async_block_till_done()
+    [flow] = hass.config_entries.flow.async_progress_by_handler(DOMAIN)
+    assert flow["context"]["source"] == "reauth"
+    assert flow["step_id"] == "reauth_attendant"
+    result = await hass.config_entries.flow.async_configure(
+        flow["flow_id"], {CONF_ATTENDANT_TOKEN: "still wrong"}
+    )
+    assert result["errors"] == {"base": "attendant_auth"}
+    result = await hass.config_entries.flow.async_configure(
+        flow["flow_id"], {CONF_ATTENDANT_TOKEN: "changed"}
+    )
+    assert result["reason"] == "reauth_successful"
+    assert entry.options[CONF_ATTENDANT_TOKEN] == "changed"
+    await hass.async_block_till_done()
     await _wait(hass, lambda: hass.states.get(NEW_MESSAGES).state == "2")
+    # An old Repairs issue from an earlier version is cleared once the token works.
+    issue_id = ISSUE_ATTENDANT_AUTH.format(entry.entry_id)
     assert ir.async_get(hass).async_get_issue(DOMAIN, issue_id) is None
-
-    engine.token = "changed"
-    await _refresh(hass, entry)
-    assert ir.async_get(hass).async_get_issue(DOMAIN, issue_id) is not None
     assert await hass.config_entries.async_unload(entry.entry_id)
-    # Unloading clears it; a reload would raise it again if it still fails.
-    assert ir.async_get(hass).async_get_issue(DOMAIN, issue_id) is None
+
+
+async def test_attendant_reauth_aborts_without_an_address(
+    hass: HomeAssistant,
+    pbx: FakePbx,  # noqa: F811
+    engine: FakeEngine,
+) -> None:
+    from custom_components.nec_pbx.const import REAUTH_ATTENDANT
+
+    entry = await _setup(hass, pbx, engine)
+    options = {k: v for k, v in entry.options.items() if k != CONF_ATTENDANT_URL}
+    hass.config_entries.async_update_entry(entry, options=options)
+    await hass.async_block_till_done()
+    result = await entry.start_reauth_flow(hass, data={REAUTH_ATTENDANT: True})
+    assert result["reason"] == "attendant_not_configured"
+    assert await hass.config_entries.async_unload(entry.entry_id)
+
+
+def test_unencrypted_off_lan() -> None:
+    from custom_components.nec_pbx.attendant import unencrypted_off_lan
+
+    assert unencrypted_off_lan("http://attendant.example.com")
+    assert not unencrypted_off_lan("http://10.0.0.5:8099")
+    assert not unencrypted_off_lan("http://attendant.local:8099")
+    assert not unencrypted_off_lan("http://attendant:8099")
+    assert not unencrypted_off_lan("https://attendant.example.com")
 
 
 async def test_diagnostics_redact_the_token(
@@ -545,7 +575,8 @@ async def test_diagnostics_redact_the_token(
     assert "0491570157" not in text  # no callers or messages
     attendant = diag["ai_attendant"]
     assert attendant[CONF_ATTENDANT_TOKEN] == "**REDACTED**"
-    assert attendant[CONF_ATTENDANT_URL] == engine.url
+    assert attendant[CONF_ATTENDANT_URL] == "**REDACTED**"
+    assert engine.url not in text
     assert attendant["version"] == "1.0.0"
     assert attendant["new_messages"] == 2
     assert attendant["last_call_outcome"] == "message"

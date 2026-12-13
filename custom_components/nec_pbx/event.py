@@ -36,7 +36,9 @@ _BY_DIRECTION = {
     DIRECTION_INTERNAL: EVENT_INTERNAL,
 }
 
-# Call details passed with each event; the raw line stays in the diagnostics and events.
+# Call details passed with each event. The raw line is kept out (it is in the
+# diagnostics, masked); numbers and names are kept out of the recorder.
+_UNRECORDED = frozenset({"number", "caller_name"})
 _ATTRIBUTES = (
     "start",
     "number",
@@ -77,6 +79,7 @@ class NecPbxCallEvent(NecPbxEntity, EventEntity):
 
     _attr_event_types = EVENT_TYPES
     _attr_translation_key = "call"
+    _unrecorded_attributes = _UNRECORDED
 
     def __init__(self, entry: NecPbxConfigEntry, ext: str | None = None, name: str = "") -> None:
         if ext is None:
@@ -116,6 +119,7 @@ class NecPbxLiveCallEvent(NecPbxEntity, EventEntity):
 
     _attr_event_types = LIVE_TYPES
     _attr_translation_key = "live_call"
+    _unrecorded_attributes = _UNRECORDED
 
     def __init__(self, entry: NecPbxConfigEntry) -> None:
         super().__init__(entry, "live_call_event")

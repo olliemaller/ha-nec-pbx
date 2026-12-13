@@ -19,6 +19,7 @@ from aionecpbx.smdr import (
     normalise_number,
     parse_line,
     parse_mapping,
+    redact_line,
 )
 from homeassistant.config_entries import ConfigEntry
 from homeassistant.const import CONF_HOST, CONF_PORT, Platform
@@ -44,17 +45,19 @@ from homeassistant.helpers.event import async_call_later, async_track_state_chan
 from homeassistant.helpers.storage import Store
 from homeassistant.helpers.typing import ConfigType
 from homeassistant.util import dt as dt_util
+from homeassistant.util.ssl import get_default_context
 
 try:  # Home Assistant 2026.10 moved its schemas to probatio.
     import probatio as vol
 except ImportError:  # pragma: no cover - older Home Assistant
     import voluptuous as vol  # type: ignore[no-redef]
 
-from .attendant import AttendantApi, AttendantCoordinator
+from .attendant import AttendantApi, AttendantCoordinator, unencrypted_off_lan
 from .const import (
     CONF_AMI_HOST,
     CONF_AMI_PORT,
     CONF_AMI_SECRET,
+    CONF_AMI_TLS,
     CONF_AMI_USER,
     CONF_ATTENDANT_TOKEN,
     CONF_ATTENDANT_URL,
@@ -244,6 +247,10 @@ async def async_setup(hass: HomeAssistant, config: ConfigType) -> bool:
             entries = [e for e in entries if e.entry_id == entry_id]
         if not entries:
             raise ServiceValidationError(translation_domain=DOMAIN, translation_key="not_set_up")
+        if len(entries) > 1:  # don't guess which phone system's phonebook to write
+            raise ServiceValidationError(
+                translation_domain=DOMAIN, translation_key="config_entry_required"
+            )
         entry: NecPbxConfigEntry = entries[0]
         data = entry.runtime_data
         number: str | None = call.data.get("number")
@@ -421,17 +428,17 @@ async def async_setup_entry(hass: HomeAssistant, entry: NecPbxConfigEntry) -> bo
             date_order=data.date_order,
         )
         if record is None:
-            _LOGGER.debug("Ignored SMDR line (header or summary): %r", line)
+            _LOGGER.debug("Ignored SMDR line (header or summary): %r", redact_line(line))
             async_dispatcher_send(hass, signal)
             return
         if record.number is None and record.station is None and record.duration is None:
             data.unparsed_lines += 1
-            # The raw line can hold phone numbers: only at debug level, and masked in diagnostics.
+            # The raw line holds numbers and names: logged and diagnosed masked only.
             _LOGGER.warning(
                 "Could not read an SMDR line; please report it with your diagnostics, which "
                 "include it with the numbers masked"
             )
-            _LOGGER.debug("Unreadable SMDR line: %r", line)
+            _LOGGER.debug("Unreadable SMDR line: %r", redact_line(line))
             async_dispatcher_send(hass, signal)
             return
         if record.start is None:
@@ -465,7 +472,9 @@ async def async_setup_entry(hass: HomeAssistant, entry: NecPbxConfigEntry) -> bo
             del data.history[:-HISTORY_CALLS]
             async_dispatcher_send(hass, SIGNAL_NEW_RECORD.format(entry.entry_id), record)
         if first_time and record.is_live(dt_util.now(), LIVE_WINDOW):
-            event_data = {"entry_id": entry.entry_id, **record.as_dict()}
+            # Not the raw line: it would put names and numbers in every event.
+            details = {k: v for k, v in record.as_dict().items() if k != "raw"}
+            event_data = {"entry_id": entry.entry_id, **details}
             hass.bus.async_fire(EVENT_CALL, event_data)
             if record.missed:
                 hass.bus.async_fire(EVENT_MISSED_CALL, event_data)
@@ -475,7 +484,7 @@ async def async_setup_entry(hass: HomeAssistant, entry: NecPbxConfigEntry) -> bo
                     hass, _update_missed_todo(hass, missed_todo, record), "nec_pbx missed call"
                 )
         else:
-            _LOGGER.debug("Stored or repeated call, no event: %r", line)
+            _LOGGER.debug("Stored or repeated call, no event: %r", redact_line(line))
         async_dispatcher_send(hass, signal)
 
     client = SmdrClient(entry.data[CONF_HOST], entry.data[CONF_PORT], _on_line, _on_state)
@@ -572,6 +581,7 @@ async def async_setup_entry(hass: HomeAssistant, entry: NecPbxConfigEntry) -> bo
             _on_ami_state,
             _on_ami_auth_failed,
             _on_dnd,
+            ssl=get_default_context() if entry.options.get(CONF_AMI_TLS) else None,
         )
         entry.runtime_data.ami = ami
 
@@ -579,6 +589,11 @@ async def async_setup_entry(hass: HomeAssistant, entry: NecPbxConfigEntry) -> bo
         # Optional and separately run: if the engine is down, the phone system still
         # sets up, and the AI attendant entities are unavailable until it answers.
         token = entry.options.get(CONF_ATTENDANT_TOKEN, "")
+        if token and unencrypted_off_lan(attendant_url):
+            _LOGGER.warning(
+                "The AI attendant address uses http:// and isn't on the local network, "
+                "so its API token is sent unencrypted; use https:// instead"
+            )
         api = AttendantApi(async_get_clientsession(hass), attendant_url, token)
         attendant = AttendantCoordinator(hass, entry, api)
         await attendant.async_refresh()

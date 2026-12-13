@@ -31,7 +31,7 @@ The call's details are in `trigger.to_state.attributes`, for example `{{ trigger
 | `nec_pbx_call` | Every finished call |
 | `nec_pbx_missed_call` | An incoming call nobody answered |
 
-Both carry `start`, `direction`, `call_class`, `number`, `caller_name`, `station`, `station_name`, `duration`, `ring_time`, `trunk`, `answered`, `missed`, `cost`, `flags`, `raw` and `entry_id`. See [call attributes](Features.md#call-attributes) for what each one holds. `direction` can also be `unknown` when the line doesn't say.
+Both carry `start`, `direction`, `call_class`, `number`, `caller_name`, `station`, `station_name`, `duration`, `ring_time`, `trunk`, `answered`, `missed`, `cost`, `flags` and `entry_id`. See [call attributes](Features.md#call-attributes) for what each one holds. `direction` can also be `unknown` when the line doesn't say.
 
 ## Missed call notification
 

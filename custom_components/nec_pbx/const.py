@@ -19,12 +19,15 @@ CONF_AMI_HOST: Final = "ami_host"
 CONF_AMI_PORT: Final = "ami_port"
 CONF_AMI_USER: Final = "ami_user"
 CONF_AMI_SECRET: Final = "ami_secret"
+CONF_AMI_TLS: Final = "ami_tls"  # Asterisk's manager over TLS (usually port 5039)
 CONF_DND_EXTENSIONS: Final = "dnd_extensions"  # FreePBX extensions with a DND switch
 # A to-do list that gets a "Call back ..." item for every missed call.
 CONF_MISSED_TODO: Final = "missed_todo"
 # Optional AI attendant add-on: a separately run nec-ai-attendant engine's HTTP API.
 CONF_ATTENDANT_URL: Final = "attendant_url"
 CONF_ATTENDANT_TOKEN: Final = "attendant_token"
+# Passed with a reauth flow to say which login to ask for again.
+REAUTH_ATTENDANT: Final = "reauth_attendant"
 
 DEFAULT_PORT: Final = 4001
 DEFAULT_NAME: Final = "NEC SL2100"

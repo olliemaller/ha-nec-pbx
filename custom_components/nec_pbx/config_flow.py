@@ -18,6 +18,7 @@ from homeassistant.const import CONF_HOST, CONF_NAME, CONF_PORT
 from homeassistant.core import callback
 from homeassistant.helpers import selector
 from homeassistant.helpers.aiohttp_client import async_get_clientsession
+from homeassistant.util.ssl import get_default_context
 
 try:  # Home Assistant 2026.10 moved its schemas to probatio.
     import probatio as vol
@@ -29,6 +30,7 @@ from .const import (
     CONF_AMI_HOST,
     CONF_AMI_PORT,
     CONF_AMI_SECRET,
+    CONF_AMI_TLS,
     CONF_AMI_USER,
     CONF_ATTENDANT_TOKEN,
     CONF_ATTENDANT_URL,
@@ -42,6 +44,7 @@ from .const import (
     DEFAULT_NAME,
     DEFAULT_PORT,
     DOMAIN,
+    REAUTH_ATTENDANT,
 )
 
 _TEXTAREA = selector.TextSelector(selector.TextSelectorConfig(multiline=True))
@@ -56,6 +59,11 @@ _DATE_ORDER = selector.SelectSelector(
         mode=selector.SelectSelectorMode.DROPDOWN,
     )
 )
+
+
+def _ami_ssl(options: Mapping[str, Any]) -> Any:
+    """Home Assistant's verifying TLS context when the manager uses TLS."""
+    return get_default_context() if options.get(CONF_AMI_TLS) else None
 
 
 def _user_schema(defaults: dict[str, Any]) -> vol.Schema:
@@ -135,8 +143,39 @@ class NecPbxConfigFlow(ConfigFlow, domain=DOMAIN):
         )
 
     async def async_step_reauth(self, entry_data: Mapping[str, Any]) -> ConfigFlowResult:
-        """FreePBX rejected the manager login."""
+        """FreePBX rejected the manager login, or the AI attendant its token."""
+        if entry_data.get(REAUTH_ATTENDANT):
+            return await self.async_step_reauth_attendant()
         return await self.async_step_reauth_confirm()
+
+    async def async_step_reauth_attendant(
+        self, user_input: dict[str, Any] | None = None
+    ) -> ConfigFlowResult:
+        """Ask for the AI attendant's API token again."""
+        entry = self._get_reauth_entry()
+        options = entry.options
+        if not (url := options.get(CONF_ATTENDANT_URL)):
+            return self.async_abort(reason="attendant_not_configured")
+        errors: dict[str, str] = {}
+        if user_input is not None:
+            token = user_input[CONF_ATTENDANT_TOKEN]
+            api = AttendantApi(async_get_clientsession(self.hass), url, token)
+            try:
+                await api.status()
+            except AttendantAuthError:
+                errors["base"] = "attendant_auth"
+            except AttendantError:
+                errors["base"] = "attendant_cannot_connect"
+            else:
+                return self.async_update_reload_and_abort(
+                    entry, options={**options, CONF_ATTENDANT_TOKEN: token}
+                )
+        return self.async_show_form(
+            step_id="reauth_attendant",
+            data_schema=vol.Schema({vol.Required(CONF_ATTENDANT_TOKEN): _PASSWORD}),
+            description_placeholders={"url": url},
+            errors=errors,
+        )
 
     async def async_step_reauth_confirm(
         self, user_input: dict[str, Any] | None = None
@@ -144,6 +183,8 @@ class NecPbxConfigFlow(ConfigFlow, domain=DOMAIN):
         """Ask for the FreePBX manager user and password again."""
         entry = self._get_reauth_entry()
         options = entry.options
+        if not options.get(CONF_AMI_HOST):  # FreePBX was turned off meanwhile
+            return self.async_abort(reason="ami_not_configured")
         errors: dict[str, str] = {}
         if user_input is not None:
             try:
@@ -152,6 +193,7 @@ class NecPbxConfigFlow(ConfigFlow, domain=DOMAIN):
                     int(options.get(CONF_AMI_PORT) or DEFAULT_AMI_PORT),
                     user_input[CONF_AMI_USER],
                     user_input[CONF_AMI_SECRET],
+                    ssl=_ami_ssl(options),
                 )
             except AmiAuthError:
                 errors["base"] = "ami_auth"
@@ -223,7 +265,9 @@ class NecPbxOptionsFlow(OptionsFlow):
                     errors[key] = "bad_mapping"
             # The running entry is already logged in with unchanged settings: no need to test.
             ami_keys = (CONF_AMI_HOST, CONF_AMI_PORT, CONF_AMI_USER, CONF_AMI_SECRET)
-            unchanged = all(user_input.get(key) == saved.get(key) for key in ami_keys)
+            unchanged = all(user_input.get(key) == saved.get(key) for key in ami_keys) and bool(
+                user_input.get(CONF_AMI_TLS)
+            ) == bool(saved.get(CONF_AMI_TLS))
             if (
                 not errors
                 and not unchanged
@@ -235,6 +279,7 @@ class NecPbxOptionsFlow(OptionsFlow):
                         int(user_input.get(CONF_AMI_PORT) or DEFAULT_AMI_PORT),
                         user_input.get(CONF_AMI_USER, ""),
                         user_input.get(CONF_AMI_SECRET, ""),
+                        ssl=_ami_ssl(user_input),
                     )
                 except AmiAuthError:
                     errors[CONF_AMI_USER] = "ami_auth"
@@ -284,6 +329,7 @@ class NecPbxOptionsFlow(OptionsFlow):
                         description={"suggested_value": current.get(CONF_AMI_USER, "")},
                     ): str,
                     vol.Optional(CONF_AMI_SECRET): _PASSWORD,
+                    vol.Optional(CONF_AMI_TLS, default=current.get(CONF_AMI_TLS, False)): bool,
                     vol.Optional(
                         CONF_DND_EXTENSIONS,
                         description={"suggested_value": current.get(CONF_DND_EXTENSIONS, "")},

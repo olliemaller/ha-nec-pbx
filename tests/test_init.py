@@ -138,6 +138,7 @@ async def test_calls_update_sensors_and_fire_events(hass: HomeAssistant, pbx: Fa
     assert calls[0].data["station_name"] == "Alex"
     assert calls[0].data["duration"] == 155
     assert calls[0].data["entry_id"] == entry.entry_id
+    assert "raw" not in calls[0].data  # names and numbers stay out of the event's raw line
     assert len(missed) == 1
     assert missed[0].data["caller_name"] == "Sam"
     assert missed[0].data["station"] == "104"
@@ -207,6 +208,32 @@ async def test_diagnostics_mask_numbers(hass: HomeAssistant, pbx: FakePbx) -> No
     assert diag["extensions"] == {"103": "**REDACTED**", "104": "**REDACTED**"}
     assert diag["connection"]["connected"] is True
     assert diag["recent"][0]["station"] == "103"
+
+
+async def test_diagnostics_and_debug_log_hide_names_and_addresses(
+    hass: HomeAssistant, pbx: FakePbx, caplog: pytest.LogCaptureFixture
+) -> None:
+    import logging
+
+    from custom_components.nec_pbx.diagnostics import async_get_config_entry_diagnostics
+
+    caplog.set_level(logging.DEBUG)
+    entry = await _setup(hass, pbx)
+    await pbx.send(f"IC 0001  {_hm(4)}  001   00:02:35  103   0400000000  SAM JONES\r\n")
+    await pbx.send(f"IC 0001  {_hm(4)}  001   00:02:35  103   0400000000  SAM JONES\r\n")
+    await _wait(hass, lambda: entry.runtime_data.replayed_lines == 1)
+    entry.runtime_data.client.last_error = "connect: Connect call failed ('192.0.2.10', 4001)"
+    text = str(await async_get_config_entry_diagnostics(hass, entry))
+    assert "JONES" not in text
+    assert "192.0.2.10" not in text
+    ours = "\n".join(
+        r.getMessage()
+        for r in caplog.records
+        if r.name.startswith(("aionecpbx", "custom_components.nec_pbx"))
+    )
+    assert "SMDR line" in ours
+    assert "0400000000" not in ours
+    assert "JONES" not in ours
 
 
 def _event_type(hass: HomeAssistant) -> str | None:

@@ -24,7 +24,7 @@ from custom_components.nec_pbx.const import (
     DOMAIN,
     EVENT_CALL,
 )
-from custom_components.nec_pbx.diagnostics import _mask
+from custom_components.nec_pbx.diagnostics import _scrub
 from custom_components.nec_pbx.logbook import async_describe_events, describe_call
 
 from .test_ami import _setup as _setup_ami, ami  # noqa: F401
@@ -80,7 +80,7 @@ async def test_options_check_freepbx_login(
                 CONF_AMI_SECRET: "s3cret",
             },
         )
-    login.assert_awaited_once_with("192.0.2.20", 5038, "homeassistant", "s3cret")
+    login.assert_awaited_once_with("192.0.2.20", 5038, "homeassistant", "s3cret", ssl=None)
     if errors is None:
         assert result["type"] is FlowResultType.CREATE_ENTRY
     else:
@@ -117,7 +117,7 @@ async def test_options_never_send_the_secret_and_keep_it_when_blank(hass: HomeAs
         result = await hass.config_entries.options.async_configure(
             result["flow_id"], {**saved, CONF_AMI_USER: "ha2", CONF_AMI_SECRET: ""}
         )
-    login.assert_awaited_once_with("192.0.2.20", 5038, "ha2", "s3cret")
+    login.assert_awaited_once_with("192.0.2.20", 5038, "ha2", "s3cret", ssl=None)
     assert entry.options[CONF_AMI_SECRET] == "s3cret"
 
 
@@ -153,13 +153,45 @@ def test_ringing_caller_is_not_recorded() -> None:
     assert {"number", "caller_name"} <= NecPbxRinging._unrecorded_attributes
 
 
+def test_callers_are_not_recorded() -> None:
+    """Numbers and names stay out of the recorder, as on the Ringing sensor."""
+    from custom_components.nec_pbx.event import NecPbxCallEvent, NecPbxLiveCallEvent
+    from custom_components.nec_pbx.sensor import (
+        CurrentCallerSensor,
+        LastCallSensor,
+        LineLastCallSensor,
+        StationLastCallSensor,
+    )
+
+    for cls in (LastCallSensor, StationLastCallSensor, LineLastCallSensor):
+        assert {"number", "caller_name"} <= cls._unrecorded_attributes, cls
+    for cls in (NecPbxCallEvent, NecPbxLiveCallEvent):
+        assert {"number", "caller_name"} <= cls._unrecorded_attributes, cls
+    assert "number" in CurrentCallerSensor._unrecorded_attributes
+
+
 def test_mask_keeps_short_numbers_and_none() -> None:
-    assert _mask(None) is None
-    assert _mask("ext 103") == "ext 103"
-    assert _mask("0491570156") == "0491xxxxxx"
-    assert _mask("call from 0491 570 156 at 10:00") == "call from 0491 xxx xxx at 10:00"
-    assert _mask("+61-491-570-156") == "+61-49x-xxx-xxx"
-    assert _mask("IC 0001  10:00  001   00:01:00  103") == "IC 0001  10:00  001   00:01:00  103"
+    from aionecpbx.smdr import redact_line
+
+    assert redact_line(None) is None
+    assert redact_line("ext 103") == "*** 103"
+    assert redact_line("0491570156") == "0491xxxxxx"
+    assert (
+        redact_line("IC 0001  10:00  001   00:01:00  103") == "IC 0001  10:00  001   00:01:00  103"
+    )
+
+
+def test_errors_lose_their_addresses() -> None:
+    assert _scrub(None) is None
+    assert (
+        _scrub("connect: [Errno 61] Connect call failed ('192.0.2.10', 4001)")
+        == "connect: [Errno 61] Connect call failed **REDACTED**"
+    )
+    assert _scrub("Cannot connect to host pbx.example.com:8099 ssl:default") == (
+        "Cannot connect to **REDACTED** ssl:default"
+    )
+    assert _scrub("GET http://192.0.2.20:8099/api/status failed") == "GET **REDACTED** failed"
+    assert _scrub("login: Authentication failed") == "login: Authentication failed"
 
 
 @pytest.mark.parametrize(
@@ -248,6 +280,33 @@ async def test_do_not_disturb_failures(hass: HomeAssistant, ami) -> None:  # noq
         await async_update_entity(hass, switch)
     get_dnd.assert_not_awaited()
     assert await hass.config_entries.async_unload(entry.entry_id)
+
+
+async def test_save_caller_needs_an_entry_with_two_phone_systems(
+    hass: HomeAssistant,
+    pbx: FakePbx,  # noqa: F811
+) -> None:
+    from homeassistant.exceptions import ServiceValidationError
+
+    entry = await _setup_smdr(hass, pbx)
+    other = MockConfigEntry(domain=DOMAIN, data={CONF_HOST: "127.0.0.1", CONF_PORT: 1})
+    other.add_to_hass(hass)
+    with patch("custom_components.nec_pbx.SmdrClient.start"):
+        assert await hass.config_entries.async_setup(other.entry_id)
+    with pytest.raises(ServiceValidationError) as err:
+        await hass.services.async_call(
+            DOMAIN, "save_caller", {"name": "Plumber", "number": "0400000000"}, blocking=True
+        )
+    assert err.value.translation_key == "config_entry_required"
+    await hass.services.async_call(
+        DOMAIN,
+        "save_caller",
+        {"name": "Plumber", "number": "0400000000", "config_entry_id": entry.entry_id},
+        blocking=True,
+    )
+    assert "0400000000: Plumber" in entry.options[CONF_PHONEBOOK]
+    for e in (entry, other):
+        assert await hass.config_entries.async_unload(e.entry_id)
 
 
 async def test_save_caller_refuses_what_it_cannot_save(hass: HomeAssistant, pbx: FakePbx) -> None:  # noqa: F811

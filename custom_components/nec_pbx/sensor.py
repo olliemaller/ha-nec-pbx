@@ -169,6 +169,8 @@ class _RestoringTimestamp(NecPbxEntity, RestoreSensor):
     """Timestamp sensor that keeps its value and attributes over a restart."""
 
     _attr_device_class = SensorDeviceClass.TIMESTAMP
+    # Callers' numbers and names stay out of the recorder database.
+    _unrecorded_attributes = frozenset({"number", "caller_name"})
     _restored_attrs: dict[str, Any]
 
     def _record(self) -> SmdrRecord | None:
@@ -426,9 +428,10 @@ class LastLineSensor(NecPbxEntity, SensorEntity):
 
 
 class CurrentCallerSensor(NecPbxEntity, SensorEntity):
-    """Who is ringing right now (from FreePBX), or "none"."""
+    """Who is ringing right now (from FreePBX); no value when nobody is."""
 
     _attr_translation_key = "current_caller"
+    _unrecorded_attributes = frozenset({"number"})
 
     def __init__(self, entry: NecPbxConfigEntry) -> None:
         super().__init__(entry, "current_caller")
@@ -443,17 +446,16 @@ class CurrentCallerSensor(NecPbxEntity, SensorEntity):
         return calls[-1] if calls else None
 
     @property
-    def native_value(self) -> str:
+    def native_value(self) -> str | None:
         from aionecpbx.smdr import lookup_name
 
         call = self._call()
         if call is None:
-            return "none"
+            return None
         return (
             lookup_name(call.caller_number or "", self.data.phonebook)
             or call.caller_name
             or call.caller_number
-            or "unknown"
         )
 
     @property

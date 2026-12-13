@@ -1,39 +1,30 @@
-"""Diagnostics for NEC PBX: raw SMDR lines with phone numbers masked, no names."""
+"""Diagnostics for NEC PBX: raw SMDR lines with numbers and names masked."""
 
 from __future__ import annotations
 
 import re
 from typing import Any
 
+from aionecpbx.smdr import redact_line
 from homeassistant.components.diagnostics import async_redact_data
 from homeassistant.core import HomeAssistant
 
 from . import NecPbxConfigEntry
 from .const import CONF_AMI_SECRET, CONF_ATTENDANT_TOKEN, CONF_ATTENDANT_URL
 
-# Never in diagnostics: the FreePBX password and the AI attendant's API token.
-TO_REDACT = {CONF_AMI_SECRET, CONF_ATTENDANT_TOKEN}
+# Never in diagnostics: the FreePBX password, the AI attendant's token and address.
+TO_REDACT = {CONF_AMI_SECRET, CONF_ATTENDANT_TOKEN, CONF_ATTENDANT_URL}
 
-# Six or more digits, which may be split by single spaces or hyphens
-# ("0491 570 156"). Not next to a colon, so times like "10:00" are left alone.
-_NUMBER = re.compile(r"(?<![\d:])\+?\d(?:[ -]?\d){5,}(?![\d:])")
-
-
-def _hide_digits(match: re.Match[str]) -> str:
-    """Keep the first four digits and any spacing; hide the rest."""
-    out, digits = [], 0
-    for char in match.group(0):
-        if char.isdigit():
-            digits += 1
-            char = char if digits <= 4 else "x"
-        out.append(char)
-    return "".join(out)
+# Addresses in connection errors: ('192.0.2.1', 4001), bare IPs, URLs and "host x:port".
+_ADDRESS = re.compile(
+    r"\('[^']*'(?:, \d+)+\)|https?://\S+|wss?://\S+|\bhost \S+"
+    r"|\b\d{1,3}(?:\.\d{1,3}){3}(?::\d+)?\b"
+)
 
 
-def _mask(text: str | None) -> str | None:
-    if text is None:
-        return None
-    return _NUMBER.sub(_hide_digits, text)
+def _scrub(error: str | None) -> str | None:
+    """An error message without the addresses in it."""
+    return _ADDRESS.sub("**REDACTED**", error) if error else error
 
 
 def _attendant(entry: NecPbxConfigEntry) -> dict[str, Any] | None:
@@ -52,7 +43,7 @@ def _attendant(entry: NecPbxConfigEntry) -> dict[str, Any] | None:
             TO_REDACT,
         ),
         "last_update_success": coordinator.last_update_success,
-        "last_error": coordinator.last_error,
+        "last_error": _scrub(coordinator.last_error),
         "events_connected": coordinator.events_connected,
         "version": status.get("version"),
         "uptime_s": status.get("uptime_s"),
@@ -76,7 +67,7 @@ async def async_get_config_entry_diagnostics(
             "port": client.port,
             "connected": client.connected,
             "lines_received": client.lines_received,
-            "last_error": client.last_error,
+            "last_error": _scrub(client.last_error),
         },
         "extensions": {ext: "**REDACTED**" for ext in data.extensions},
         "phonebook_entries": len(data.phonebook),
@@ -85,13 +76,13 @@ async def async_get_config_entry_diagnostics(
         "remembered_lines": len(data.seen),
         "date_order": data.date_order,
         "unnamed_extensions": sorted(data.unnamed_stations),
-        "last_raw_line": _mask(data.last_raw),
+        "last_raw_line": redact_line(data.last_raw),
         "freepbx": (
             {
                 "port": data.ami.port,
                 "connected": data.ami.connected,
                 "auth_failed": data.ami.auth_failed,
-                "last_error": data.ami.last_error,
+                "last_error": _scrub(data.ami.last_error),
                 "ringing": len(data.ami.ringing),
                 "active": len(data.ami.active),
             }
@@ -106,8 +97,8 @@ async def async_get_config_entry_diagnostics(
                     for k, v in r.as_dict().items()
                     if k not in ("raw", "number", "caller_name", "station_name")
                 },
-                "raw": _mask(r.raw),
-                "number": _mask(r.number),
+                "raw": redact_line(r.raw),
+                "number": redact_line(r.number),
             }
             for r in data.recent
         ],

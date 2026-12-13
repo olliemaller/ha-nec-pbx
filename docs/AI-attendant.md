@@ -110,6 +110,7 @@ The engine is optional: if it's off or unreachable, the phone system and its cal
 ## Troubleshooting
 
 - **"Couldn't reach the AI attendant"** when saving: check the address and port (8099 by default), that the engine is running, and that Home Assistant can reach it, for example `curl http://192.0.2.20:8099/api/status -H "Authorization: Bearer <token>"` from the Home Assistant host.
-- **"AI attendant token rejected"** in Repairs: the engine's `api_token` changed. Enter the new one under **Configure**. The repair clears itself once the engine accepts it.
+- **"AI attendant token"** reauthentication: the engine rejected the `api_token`, usually because it changed. Enter the new one in the notification Home Assistant shows.
+- Use an `https://` address unless the engine is on your local network: over `http://` the token isn't encrypted, and Home Assistant logs a warning when the address isn't local.
 - **The blueprints do nothing**: the engine fires the event, so check its Home Assistant URL and token, and look for `nec_ai_attendant_call` under **Developer tools > Events** while you make a test call.
-- **Diagnostics** include the add-on's state (version, models, whether the websocket is connected, the last error) with the API token redacted and no callers or messages.
+- **Diagnostics** include the add-on's state (version, models, whether the websocket is connected, the last error) with the API token and the engine's address redacted, and no callers or messages.
