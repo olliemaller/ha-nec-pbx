@@ -501,10 +501,11 @@ async def async_setup_entry(hass: HomeAssistant, entry: NecPbxConfigEntry) -> bo
     )
     # Register the phone system first, so extensions and lines can name it
     # as their parent by device id (Home Assistant 2026.10 and later).
+    info = pbx_device_info(entry)
+    # Home Assistant 2026.12 made DeviceInfo a dataclass; unpacking it is deprecated.
+    fields = getattr(info, "as_dict", lambda: info)()
     entry.runtime_data.pbx_device_id = (
-        dr.async_get(hass)
-        .async_get_or_create(config_entry_id=entry.entry_id, **pbx_device_info(entry))
-        .id
+        dr.async_get(hass).async_get_or_create(config_entry_id=entry.entry_id, **fields).id
     )
 
     if todo_entity := entry.options.get(CONF_PHONEBOOK_TODO):

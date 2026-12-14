@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased
+
+- Fixed: Home Assistant 2026.12 warned that the integration unpacks a `DeviceInfo`, which stops working in 2027.12. It now uses `as_dict()` where it exists.
+
 ## 0.11.0
 
 Needs aionecpbx 0.3.0. Bug, privacy and security fixes from a code audit.
