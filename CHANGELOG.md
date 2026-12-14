@@ -1,6 +1,8 @@
 # Changelog
 
-## Unreleased
+## 0.11.1
+
+Released 14 December 2026.
 
 - Fixed: Home Assistant 2026.12 warned that the integration unpacks a `DeviceInfo`, which stops working in 2027.12. It now uses `as_dict()` where it exists.
 
