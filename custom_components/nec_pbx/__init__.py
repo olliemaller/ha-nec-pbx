@@ -81,6 +81,7 @@ from .const import (
     OUTAGE_ISSUE_AFTER,
     OUTAGE_OVER_AFTER,
     RECENT_CALLS,
+    RINGING_WAIT,
     SEEN_LINES,
     SERVICE_ATTENDANT_MARK_DONE,
     SERVICE_ATTENDANT_SET_ANSWERING,
@@ -588,11 +589,37 @@ async def async_setup_entry(hass: HomeAssistant, entry: NecPbxConfigEntry) -> bo
 
     # Older versions saved the address with any spaces typed around it.
     if ami_host := entry.options.get(CONF_AMI_HOST, "").strip():
+        # Calls whose ringing event is still to be sent (a timer) or was sent (None).
+        ringing: dict[str, CALLBACK_TYPE | None] = {}
 
         @callback
         def _on_live(call: LiveCall, change: str) -> None:
+            """One ringing event per call. FreePBX first says a call came in, then which
+            phones it rings: the event waits a moment for the first phone."""
+            entry.runtime_data.last_live = call
+            uid = call.uniqueid
+            if change == "ringing" and uid not in ringing:
+
+                @callback
+                def _ring(_now: datetime) -> None:
+                    ringing[uid] = None
+                    _fire_live(call, "ringing")
+
+                ringing[uid] = async_call_later(hass, RINGING_WAIT, _ring)
+            else:
+                if cancel := ringing.get(uid):
+                    cancel()
+                    ringing[uid] = None
+                    _fire_live(call, "ringing")
+                if change != "ringing":
+                    _fire_live(call, change)
+                if change == "ended":
+                    ringing.pop(uid, None)
+            async_dispatcher_send(hass, signal)
+
+        @callback
+        def _fire_live(call: LiveCall, change: str) -> None:
             data = entry.runtime_data
-            data.last_live = call
             name = call.caller_name or lookup_name(call.caller_number or "", data.phonebook)
             book_name = lookup_name(call.caller_number or "", data.phonebook)
             event_data = {
@@ -607,7 +634,6 @@ async def async_setup_entry(hass: HomeAssistant, entry: NecPbxConfigEntry) -> bo
             if change == "ringing":
                 hass.bus.async_fire(EVENT_RINGING, event_data)
             async_dispatcher_send(hass, SIGNAL_LIVE.format(entry.entry_id), event_data)
-            async_dispatcher_send(hass, signal)
 
         @callback
         def _on_ami_state(_connected: bool) -> None:

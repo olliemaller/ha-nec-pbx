@@ -461,3 +461,42 @@ async def test_a_change_reloads_once(
         await hass.async_block_till_done()
     reload.assert_awaited_once_with(entry.entry_id)
     assert await hass.config_entries.async_unload(entry.entry_id)
+
+
+async def test_one_ringing_event_per_call(hass: HomeAssistant, ami) -> None:
+    from custom_components.nec_pbx.const import EVENT_LIVE
+
+    pbx, fake = ami
+    ringing = async_capture_events(hass, EVENT_RINGING)
+    live = async_capture_events(hass, EVENT_LIVE)
+    entry = await _setup(hass, pbx, fake)
+    async with asyncio.timeout(3):
+        await fake.logged_in.wait()
+    sensor = "binary_sensor.home_phones_ringing"
+
+    # A ring group: the call comes in on an outside number, then rings two phones.
+    leg = {"Uniqueid": "1.1", "Linkedid": "1.1", "CallerIDNum": "0400000000"}
+    await fake.event(Event="Newchannel", ChannelStateDesc="Ring", Exten="0400000001", **leg)
+    await fake.event(Event="DialBegin", DestCallerIDNum="901", **leg)
+    await fake.event(Event="DialBegin", DestCallerIDNum="902", **leg)
+    await _wait(hass, lambda: hass.states.get(sensor).attributes.get("extension") == "902")
+    assert [event.data["extension"] for event in ringing] == ["901"]
+    # Answered, then put through to another phone.
+    await fake.event(Event="DialEnd", DialStatus="ANSWER", DestCallerIDNum="902", **leg)
+    await fake.event(Event="DialBegin", DestCallerIDNum="901", **leg)
+    await fake.event(Event="Hangup", **leg)
+    await _wait(hass, lambda: hass.states.get(sensor).state == "off" and len(live) == 3)
+    assert [event.data["change"] for event in live] == ["ringing", "answered", "ended"]
+    assert len(ringing) == 1
+
+    # A call that never rings a phone still sends its event, even when it's short.
+    leg |= {"Uniqueid": "2.1", "Linkedid": "2.1"}
+    await fake.event(Event="Newchannel", ChannelStateDesc="Ring", Exten="s", **leg)
+    await _wait(hass, lambda: hass.states.get(sensor).state == "on")
+    await fake.event(Event="Hangup", **leg)
+    await _wait(hass, lambda: len(live) == 5)
+    assert [event.data["change"] for event in live[3:]] == ["ringing", "ended"]
+    leg |= {"Uniqueid": "3.1", "Linkedid": "3.1"}
+    await fake.event(Event="Newchannel", ChannelStateDesc="Ring", Exten="s", **leg)
+    await _wait(hass, lambda: len(ringing) == 3)
+    assert await hass.config_entries.async_unload(entry.entry_id)
