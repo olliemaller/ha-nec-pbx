@@ -64,7 +64,7 @@ Every line from the phone system is then written to the Home Assistant log, mask
 
 ## Privacy
 
-- Callers' numbers and names aren't written to the recorder database as attributes: the *last call* sensors, the event entities, **Ringing**, **Current caller** and the recent-calls list all leave them out.
+- Callers' numbers and names aren't written to the recorder database as attributes: the *last call* sensors, the event entities, the **Call history** calendar, **Ringing**, **Current caller** and the recent-calls list all leave them out.
 - The **Current caller** sensor's state is the caller's name or number, so it is recorded. The bus events `nec_pbx_call`, `nec_pbx_missed_call`, `nec_pbx_ringing` and `nec_pbx_live_call` carry the number and name too (but not the raw line). To keep all of them out of the database:
 
   ```yaml

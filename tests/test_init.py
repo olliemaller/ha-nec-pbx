@@ -533,3 +533,21 @@ async def test_replay_of_more_than_400_stored_calls_makes_no_duplicates(
     assert len({c["raw"] for c in data.history}) == 450
     assert len(data.seen) == 450
     assert await hass.config_entries.async_unload(entry.entry_id)
+
+
+async def test_callers_in_the_calendar_are_not_recorded(hass: HomeAssistant, pbx: FakePbx) -> None:
+    entry = await _setup(hass, pbx)
+    await pbx.send(f"IC 0001  {_hm(3)}  001   00:01:00  103   0400000000   0:05\r\n")
+    calendar = "calendar.home_phones_call_history"
+    await _wait(
+        hass, lambda: "0400000000" in hass.states.get(calendar).attributes.get("message", "")
+    )
+    state = hass.states.get(calendar)
+    recorded = {
+        key: value
+        for key, value in state.attributes.items()
+        if key not in state.state_info["unrecorded_attributes"]
+    }
+    assert "start_time" in recorded
+    assert "0400000000" not in str(recorded)
+    assert await hass.config_entries.async_unload(entry.entry_id)

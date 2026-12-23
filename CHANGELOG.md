@@ -4,6 +4,7 @@
 
 - Fixed: spaces typed around the phone system's or FreePBX's address were kept, so the connection could fail. They are now removed, and a FreePBX address already saved with spaces works.
 - Fixed: **Reconfigure** and **Reauthenticate** reloaded the integration twice, so the phone system's only call log connection was opened, dropped and opened again. Newer Home Assistant versions also logged a warning about it.
+- Privacy: the **Call history** calendar's `message` attribute (the last caller's name and number) was written to the recorder database. It no longer is. What's already recorded goes when the recorder purges it, or straight away with the `recorder.purge_entities` action on the calendar.
 
 ## 0.11.1
 
