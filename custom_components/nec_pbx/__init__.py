@@ -158,6 +158,12 @@ def _newer(record: SmdrRecord, current: SmdrRecord | None) -> bool:
     return record.start >= current.start
 
 
+def parse_phonebook(text: str) -> dict[str, str]:
+    """The typed phonebook, with numbers written the way every other list has them
+    ("+61 400 000 000" as "0400000000"), so one number can't have two names."""
+    return {normalise_number(number): name for number, name in parse_mapping(text).items()}
+
+
 _RE_PHONE = re.compile(r"\+?\d[\d ()-]{5,}\d")
 
 CONFIG_SCHEMA = cv.config_entry_only_config_schema(DOMAIN)
@@ -277,6 +283,7 @@ async def async_setup(hass: HomeAssistant, config: ConfigType) -> bool:
                 translation_placeholders={"number": number},
             )
         name = call.data["name"].strip()
+        key = normalise_number(number)
         todo = entry.options.get(CONF_PHONEBOOK_TODO)
         if todo:
             await hass.services.async_call(
@@ -286,12 +293,16 @@ async def async_setup(hass: HomeAssistant, config: ConfigType) -> bool:
                 blocking=True,
             )
         else:
-            text = entry.options.get(CONF_PHONEBOOK, "")
-            line = f"{normalise_number(number)}: {name}"
+            # Replace the number's old line: the options refuse a number listed twice.
+            lines = [
+                line
+                for line in entry.options.get(CONF_PHONEBOOK, "").splitlines()
+                if parse_phonebook(line).keys() != {key}
+            ]
+            text = "\n".join([*lines, f"{key}: {name}"])
             hass.config_entries.async_update_entry(
-                entry, options={**entry.options, CONF_PHONEBOOK: f"{text}\n{line}".strip()}
+                entry, options={**entry.options, CONF_PHONEBOOK: text.strip()}
             )
-        key = normalise_number(number)
         if todo:
             data.todo_phonebook[key] = name  # the list's own update refreshes it too
         else:
@@ -357,7 +368,7 @@ async def async_setup(hass: HomeAssistant, config: ConfigType) -> bool:
 
 def _options(entry: ConfigEntry) -> tuple[dict[str, str], dict[str, str]]:
     extensions = parse_mapping(entry.options.get(CONF_EXTENSIONS, ""))
-    phonebook = parse_mapping(entry.options.get(CONF_PHONEBOOK, ""))
+    phonebook = parse_phonebook(entry.options.get(CONF_PHONEBOOK, ""))
     return extensions, phonebook
 
 
@@ -712,7 +723,7 @@ async def _async_options_updated(hass: HomeAssistant, entry: NecPbxConfigEntry) 
     }
     if changed == {CONF_PHONEBOOK}:
         data.options = dict(entry.options)
-        data.manual_phonebook = parse_mapping(entry.options.get(CONF_PHONEBOOK, ""))
+        data.manual_phonebook = parse_phonebook(entry.options.get(CONF_PHONEBOOK, ""))
         _merge_phonebook(data)
         async_dispatcher_send(hass, SIGNAL_UPDATE.format(entry.entry_id))
         return
