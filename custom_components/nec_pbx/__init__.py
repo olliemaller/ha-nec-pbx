@@ -605,40 +605,53 @@ async def async_setup_entry(hass: HomeAssistant, entry: NecPbxConfigEntry) -> bo
 
     # Older versions saved the address with any spaces typed around it.
     if ami_host := entry.options.get(CONF_AMI_HOST, "").strip():
-        # Calls whose ringing event is still to be sent (a timer) or was sent (None).
-        ringing: dict[str, CALLBACK_TYPE | None] = {}
+        # Per call: the extensions its ringing events named, and while the first event
+        # waits, how to cancel that and the extension the call came in on.
+        rang: dict[str, set[str | None]] = {}
+        waits: dict[str, tuple[CALLBACK_TYPE, str | None]] = {}
 
         @callback
         def _on_live(call: LiveCall, change: str) -> None:
-            """One ringing event per call. FreePBX first says a call came in, then which
-            phones it rings: the event waits a moment for the first phone."""
+            """One ringing event per extension. FreePBX first says a call came in, then
+            which phones it rings: the first event waits a moment for the first phone."""
             entry.runtime_data.last_live = call
             uid = call.uniqueid
-            if change == "ringing" and uid not in ringing:
+            if change != "ringing":
+                if uid in waits:
+                    _ring(call)
+                _fire_live(call, change)
+                if change == "ended":
+                    rang.pop(uid, None)
+            elif uid not in rang:
 
                 @callback
-                def _ring(_now: datetime) -> None:
-                    ringing[uid] = None
-                    _fire_live(call, "ringing")
+                def _waited(_now: datetime) -> None:
+                    _ring(call)
 
-                ringing[uid] = async_call_later(hass, RINGING_WAIT, _ring)
-            else:
-                if cancel := ringing.get(uid):
-                    cancel()
-                    ringing[uid] = None
-                    _fire_live(call, "ringing")
-                if change != "ringing":
-                    _fire_live(call, change)
-                if change == "ended":
-                    ringing.pop(uid, None)
+                rang[uid] = set()
+                waits[uid] = (async_call_later(hass, RINGING_WAIT, _waited), call.extension)
+            elif uid not in waits or call.extension != waits[uid][1]:
+                _ring(call)
             async_dispatcher_send(hass, signal)
 
         @callback
-        def _fire_live(call: LiveCall, change: str) -> None:
+        def _ring(call: LiveCall) -> None:
+            """Send a ringing event, unless the call already sent one for this extension."""
+            if wait := waits.pop(call.uniqueid, None):
+                wait[0]()
+            seen = rang[call.uniqueid]
+            if seen and (call.extension is None or call.extension in seen):
+                return
+            first = not seen
+            seen.add(call.extension)
+            _fire_live(call, "ringing", first=first)
+
+        @callback
+        def _fire_live(call: LiveCall, change: str, *, first: bool = True) -> None:
             data = entry.runtime_data
             name = call.caller_name or lookup_name(call.caller_number or "", data.phonebook)
             book_name = lookup_name(call.caller_number or "", data.phonebook)
-            event_data = {
+            event_data: dict[str, Any] = {
                 "entry_id": entry.entry_id,
                 "change": change,
                 "number": call.caller_number,
@@ -646,10 +659,12 @@ async def async_setup_entry(hass: HomeAssistant, entry: NecPbxConfigEntry) -> bo
                 "extension": call.extension,
                 "station_name": data.extensions.get(call.extension or ""),
             }
-            hass.bus.async_fire(EVENT_LIVE, event_data)
             if change == "ringing":
+                event_data["first"] = first
                 hass.bus.async_fire(EVENT_RINGING, event_data)
-            async_dispatcher_send(hass, SIGNAL_LIVE.format(entry.entry_id), event_data)
+            hass.bus.async_fire(EVENT_LIVE, event_data)
+            if first:  # the Live call entity has one ringing event per call
+                async_dispatcher_send(hass, SIGNAL_LIVE.format(entry.entry_id), event_data)
 
         @callback
         def _on_ami_state(_connected: bool) -> None:

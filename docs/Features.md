@@ -56,7 +56,7 @@ The NEC's call log only reports a call once it has ended. If your calls also go 
 | Do not disturb *extension* | A switch per extension you list: FreePBX's do-not-disturb, the same as dialling \*76. FreePBX says straight away when it changes from a phone. An extension you've also named gets the switch on its own device, named "Do not disturb" |
 | FreePBX connection | Diagnostic |
 
-Bus events: `nec_pbx_ringing` when a call starts ringing, and `nec_pbx_live_call` for every change (`change` is `ringing`, `answered` or `ended`). Each call sends one ringing event, with the first phone it rings as the `extension`, even when it rings several phones or is put through later. The event waits up to a second for FreePBX to say which phone that is.
+Bus events: `nec_pbx_ringing` when a call starts ringing, and `nec_pbx_live_call` for every change (`change` is `ringing`, `answered` or `ended`). A call sends one ringing event for each different `extension` it rings, including one it's put through to later. `first` is `true` on the call's first ringing event and `false` on the others, so an automation that should run once per call can check it. The first event waits up to a second for FreePBX to say which phone rings; if none has by then, it carries the number the call came in on, and each phone's event follows when it rings. The **Live call** entity has one ringing event per call, the first.
 
 ## AI attendant (optional)
 

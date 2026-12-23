@@ -41,7 +41,7 @@ SIGNAL_LIVE: Final = "nec_pbx_live_{}"  # live call change from FreePBX
 SIGNAL_DND: Final = "nec_pbx_dnd_{}"  # FreePBX said do-not-disturb changed: (extension, on)
 # Once FreePBX has pushed a do-not-disturb change, the switches only poll this often.
 DND_FALLBACK_POLL: Final = timedelta(minutes=5)
-EVENT_RINGING: Final = "nec_pbx_ringing"  # a call started ringing (FreePBX), once per call
+EVENT_RINGING: Final = "nec_pbx_ringing"  # a call rings an extension (FreePBX)
 EVENT_LIVE: Final = "nec_pbx_live_call"  # ringing / answered / ended (FreePBX)
 # The ringing event waits up to this long for FreePBX to say which phone rings.
 RINGING_WAIT: Final = 1.0
