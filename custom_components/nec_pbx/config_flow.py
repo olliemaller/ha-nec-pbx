@@ -92,6 +92,14 @@ class NecPbxConfigFlow(ConfigFlow, domain=DOMAIN):
             return "cannot_connect"
         return None
 
+    def _save_and_abort(self, entry: ConfigEntry, reason: str, **changes: Any) -> ConfigFlowResult:
+        """Save the changes with one reload. The entry's update listener reloads it on
+        a change; reload here only when nothing changed or it isn't running."""
+        changed = self.hass.config_entries.async_update_entry(entry, **changes)
+        if not changed or not entry.update_listeners:
+            self.hass.config_entries.async_schedule_reload(entry.entry_id)
+        return self.async_abort(reason=reason)
+
     async def async_step_user(self, user_input: dict[str, Any] | None = None) -> ConfigFlowResult:
         """Ask for the PBX address."""
         errors: dict[str, str] = {}
@@ -126,8 +134,11 @@ class NecPbxConfigFlow(ConfigFlow, domain=DOMAIN):
             # fail or take the phone system's single SMDR slot from it.
             unchanged = (host, port) == (entry.data[CONF_HOST].strip(), entry.data[CONF_PORT])
             if unchanged or (error := await self._test(user_input)) is None:
-                return self.async_update_reload_and_abort(
-                    entry, unique_id=unique_id, data={CONF_HOST: host, CONF_PORT: port}
+                return self._save_and_abort(
+                    entry,
+                    "reconfigure_successful",
+                    unique_id=unique_id,
+                    data={CONF_HOST: host, CONF_PORT: port},
                 )
             errors["base"] = error
         defaults = user_input or {**entry.data, CONF_NAME: entry.title}
@@ -169,8 +180,8 @@ class NecPbxConfigFlow(ConfigFlow, domain=DOMAIN):
             except AttendantError:
                 errors["base"] = "attendant_cannot_connect"
             else:
-                return self.async_update_reload_and_abort(
-                    entry, options={**options, CONF_ATTENDANT_TOKEN: token}
+                return self._save_and_abort(
+                    entry, "reauth_successful", options={**options, CONF_ATTENDANT_TOKEN: token}
                 )
         return self.async_show_form(
             step_id="reauth_attendant",
@@ -202,7 +213,9 @@ class NecPbxConfigFlow(ConfigFlow, domain=DOMAIN):
             except (OSError, TimeoutError, ConnectionError):
                 errors["base"] = "ami_cannot_connect"
             else:
-                return self.async_update_reload_and_abort(entry, options={**options, **user_input})
+                return self._save_and_abort(
+                    entry, "reauth_successful", options={**options, **user_input}
+                )
         return self.async_show_form(
             step_id="reauth_confirm",
             data_schema=vol.Schema(

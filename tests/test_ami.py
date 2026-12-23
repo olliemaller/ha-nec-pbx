@@ -422,3 +422,42 @@ async def test_spaces_around_the_freepbx_host_are_removed(hass: HomeAssistant, a
     assert result["data"][CONF_AMI_HOST] == "127.0.0.1"
     await hass.async_block_till_done()
     assert await hass.config_entries.async_unload(entry.entry_id)
+
+
+@pytest.mark.parametrize(
+    ("flow", "changes"),
+    [
+        ("reconfigure", {}),
+        ("reconfigure", {CONF_HOST: "localhost"}),
+        ("reauth", {CONF_AMI_USER: "homeassistant", CONF_AMI_SECRET: "s3cret"}),
+        ("reauth", {CONF_AMI_USER: "ha2", CONF_AMI_SECRET: "s3cret"}),
+        ("options", {CONF_EXTENSIONS: "901: Sam"}),
+    ],
+)
+async def test_a_change_reloads_once(
+    hass: HomeAssistant, ami, flow: str, changes: dict[str, str]
+) -> None:
+    """Also when nothing changed: a rejected login is only tried again after a reload."""
+    from unittest.mock import AsyncMock, patch
+
+    pbx, fake = ami
+    entry = await _setup(hass, pbx, fake)
+    with (
+        patch.object(hass.config_entries, "async_reload", AsyncMock()) as reload,
+        patch("custom_components.nec_pbx.config_flow.async_probe"),
+        patch("custom_components.nec_pbx.config_flow.async_test_login"),
+    ):
+        if flow == "options":
+            result = await hass.config_entries.options.async_init(entry.entry_id)
+            result = await hass.config_entries.options.async_configure(
+                result["flow_id"], {**entry.options, **changes}
+            )
+        else:
+            start = entry.start_reauth_flow if flow == "reauth" else entry.start_reconfigure_flow
+            data = changes if flow == "reauth" else {**entry.data, **changes}
+            result = await start(hass)
+            result = await hass.config_entries.flow.async_configure(result["flow_id"], data)
+            assert result["reason"] == f"{flow}_successful"
+        await hass.async_block_till_done()
+    reload.assert_awaited_once_with(entry.entry_id)
+    assert await hass.config_entries.async_unload(entry.entry_id)

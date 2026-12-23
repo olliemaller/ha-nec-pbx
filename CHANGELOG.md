@@ -3,6 +3,7 @@
 ## Unreleased
 
 - Fixed: spaces typed around the phone system's or FreePBX's address were kept, so the connection could fail. They are now removed, and a FreePBX address already saved with spaces works.
+- Fixed: **Reconfigure** and **Reauthenticate** reloaded the integration twice, so the phone system's only call log connection was opened, dropped and opened again. Newer Home Assistant versions also logged a warning about it.
 
 ## 0.11.1
 
