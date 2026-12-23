@@ -81,6 +81,7 @@ Every line from the phone system is then written to the Home Assistant log, mask
 
 - The **Last call log line** sensor (off by default) holds the raw line, numbers and names included.
 - Diagnostics mask numbers and names in the call-log lines, and leave out the FreePBX password, the AI attendant's token and address, and addresses in error messages.
+- The last 500 calls are kept in Home Assistant's `.storage` folder for the call history. Deleting the integration deletes them.
 
 ## First setup and the stored call log
 

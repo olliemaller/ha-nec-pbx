@@ -551,3 +551,17 @@ async def test_callers_in_the_calendar_are_not_recorded(hass: HomeAssistant, pbx
     assert "start_time" in recorded
     assert "0400000000" not in str(recorded)
     assert await hass.config_entries.async_unload(entry.entry_id)
+
+
+async def test_stored_calls_are_deleted_with_the_entry(
+    hass: HomeAssistant, pbx: FakePbx, hass_storage: dict
+) -> None:
+    entry = await _setup(hass, pbx)
+    key = f"{DOMAIN}.{entry.entry_id}.seen"
+    await pbx.send(f"IC 0001  {_hm(3)}  001   00:01:00  103   0400000000   0:05\r\n")
+    await _wait(hass, lambda: entry.runtime_data.last_call is not None)
+    assert await hass.config_entries.async_unload(entry.entry_id)
+    assert "0400000000" in str(hass_storage[key])  # kept while it's only unloaded
+    await hass.config_entries.async_remove(entry.entry_id)
+    await hass.async_block_till_done()
+    assert key not in hass_storage

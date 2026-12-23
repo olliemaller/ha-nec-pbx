@@ -354,13 +354,18 @@ def _options(entry: ConfigEntry) -> tuple[dict[str, str], dict[str, str]]:
     return extensions, phonebook
 
 
+def _store(hass: HomeAssistant, entry: NecPbxConfigEntry) -> Store[dict[str, Any]]:
+    """The saved calls: lines already counted, and the call history."""
+    return Store(hass, STORAGE_VERSION, f"{DOMAIN}.{entry.entry_id}.seen")
+
+
 async def async_setup_entry(hass: HomeAssistant, entry: NecPbxConfigEntry) -> bool:
     """Set up the PBX from a config entry."""
     extensions, phonebook = _options(entry)
     signal = SIGNAL_UPDATE.format(entry.entry_id)
     issue_id = ISSUE_UNREACHABLE.format(entry.entry_id)
     outage_timer: CALLBACK_TYPE | None = None
-    store: Store[dict[str, Any]] = Store(hass, STORAGE_VERSION, f"{DOMAIN}.{entry.entry_id}.seen")
+    store = _store(hass, entry)
     stored = await store.async_load() or {}
     seen: OrderedDict[str, None] = OrderedDict.fromkeys(stored.get("lines", [])[-SEEN_LINES:])
     history: list[dict[str, Any]] = list(stored.get("history", []))[-HISTORY_CALLS:]
@@ -646,6 +651,11 @@ async def async_unload_entry(hass: HomeAssistant, entry: NecPbxConfigEntry) -> b
         if entry.runtime_data.ami:
             await entry.runtime_data.ami.stop()
     return unloaded
+
+
+async def async_remove_entry(hass: HomeAssistant, entry: NecPbxConfigEntry) -> None:
+    """Delete the saved calls, which hold callers' numbers, with the entry."""
+    await _store(hass, entry).async_remove()
 
 
 async def async_remove_config_entry_device(
