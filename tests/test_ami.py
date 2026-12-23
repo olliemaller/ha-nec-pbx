@@ -404,3 +404,21 @@ async def test_announcement_blueprint(hass: HomeAssistant, ami) -> None:
     await hass.services.async_call(
         "automation", "turn_off", {"entity_id": "automation.automation_0"}, blocking=True
     )
+
+
+async def test_spaces_around_the_freepbx_host_are_removed(hass: HomeAssistant, ami) -> None:
+    pbx, fake = ami
+    entry = await _setup(hass, pbx, fake)
+    # Saved with spaces by an earlier version.
+    hass.config_entries.async_update_entry(
+        entry, options={**entry.options, CONF_AMI_HOST: " 127.0.0.1 "}
+    )
+    await hass.async_block_till_done()
+    assert entry.runtime_data.ami.host == "127.0.0.1"
+    await _wait(hass, lambda: entry.runtime_data.ami.connected)
+    # Typed with spaces in the options now.
+    result = await hass.config_entries.options.async_init(entry.entry_id)
+    result = await hass.config_entries.options.async_configure(result["flow_id"], {**entry.options})
+    assert result["data"][CONF_AMI_HOST] == "127.0.0.1"
+    await hass.async_block_till_done()
+    assert await hass.config_entries.async_unload(entry.entry_id)

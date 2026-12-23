@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased
+
+- Fixed: spaces typed around the phone system's or FreePBX's address were kept, so the connection could fail. They are now removed, and a FreePBX address already saved with spaces works.
+
 ## 0.11.1
 
 Released 14 December 2026.

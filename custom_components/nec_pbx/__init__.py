@@ -536,7 +536,8 @@ async def async_setup_entry(hass: HomeAssistant, entry: NecPbxConfigEntry) -> bo
         entry.async_on_unload(async_track_state_change_event(hass, [todo_entity], _load_todo))
         entry.async_create_background_task(hass, _load_todo(), "nec_pbx phonebook")
 
-    if entry.options.get(CONF_AMI_HOST):
+    # Older versions saved the address with any spaces typed around it.
+    if ami_host := entry.options.get(CONF_AMI_HOST, "").strip():
 
         @callback
         def _on_live(call: LiveCall, change: str) -> None:
@@ -574,7 +575,7 @@ async def async_setup_entry(hass: HomeAssistant, entry: NecPbxConfigEntry) -> bo
             async_dispatcher_send(hass, signal)
 
         ami = AmiClient(
-            entry.options[CONF_AMI_HOST],
+            ami_host,
             int(entry.options.get(CONF_AMI_PORT) or DEFAULT_AMI_PORT),
             entry.options.get(CONF_AMI_USER, ""),
             entry.options.get(CONF_AMI_SECRET, ""),
