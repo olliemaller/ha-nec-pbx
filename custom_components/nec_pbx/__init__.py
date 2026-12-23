@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from collections import OrderedDict, deque
 from dataclasses import dataclass, field
-from datetime import datetime
+from datetime import datetime, timedelta
 import logging
 import re
 from typing import Any
@@ -453,6 +453,8 @@ async def async_setup_entry(hass: HomeAssistant, entry: NecPbxConfigEntry) -> bo
         if hass.loop.time() - connected_at < CLOCK_CHECK_AFTER.total_seconds():
             return
         now = dt_util.now()
+        if now.utcoffset() != (now - timedelta(days=1)).utcoffset():
+            return  # daylight saving just changed: the call or the clock may span it
         if abs(now - ended) <= LIVE_WINDOW:
             ir.async_delete_issue(hass, DOMAIN, clock_issue_id)
             return

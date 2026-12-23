@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import asyncio
-from datetime import timedelta
+from datetime import UTC, datetime, timedelta
 from unittest.mock import patch
 
 from homeassistant.core import HomeAssistant
@@ -11,7 +11,7 @@ from homeassistant.helpers import issue_registry as ir
 import pytest
 from pytest_homeassistant_custom_component.common import async_capture_events
 
-from custom_components.nec_pbx.const import DOMAIN, EVENT_CALL, ISSUE_CLOCK, ISSUE_UNREACHABLE
+from custom_components.nec_pbx.const import DOMAIN, EVENT_CALL, ISSUE_UNREACHABLE
 from custom_components.nec_pbx.logbook import describe_call
 
 from .test_init import FakePbx, _hm, _setup, _wait, pbx  # noqa: F401
@@ -243,7 +243,7 @@ async def test_a_wrong_phone_system_clock_raises_a_repair(
 ) -> None:
     calls = async_capture_events(hass, EVENT_CALL)
     entry = await _setup(hass, pbx)
-    issue_id = ISSUE_CLOCK.format(entry.entry_id)
+    issue_id = f"clock_wrong_{entry.entry_id}"
     registry = ir.async_get(hass)
     data = entry.runtime_data
 
@@ -252,13 +252,15 @@ async def test_a_wrong_phone_system_clock_raises_a_repair(
     await _wait(hass, lambda: len(data.history) == 1)
     assert registry.async_get_issue(DOMAIN, issue_id) is None
 
-    with patch("custom_components.nec_pbx.CLOCK_CHECK_AFTER", timedelta(0)):
+    # create=True: without the check this test fails on the missing repair, not on the patch.
+    with patch("custom_components.nec_pbx.CLOCK_CHECK_AFTER", timedelta(0), create=True):
         # Daylight saving missed: the clock is an hour behind, or an hour ahead.
         for number, minutes_ago in ((2, 62), (3, -58)):
             line = f"IC 000{number}  {_hm(minutes_ago)}  001   00:01:00  103   0400000000   0:08"
             await pbx.send(f"{line}\r\n")
             await _wait(hass, lambda number=number: len(data.history) == number)
             issue = registry.async_get_issue(DOMAIN, issue_id)
+            assert issue is not None, "a call with a wrong time raised no repair"
             assert issue.translation_key == "clock_wrong"
             assert "0400000000" not in str(issue.translation_placeholders)
         assert calls == []
@@ -271,4 +273,38 @@ async def test_a_wrong_phone_system_clock_raises_a_repair(
         await pbx.send(f"IC 0004  {_hm(2)}  001   00:01:00  103   0400000000   0:08\r\n")
         await _wait(hass, lambda: len(calls) == 1)
         assert registry.async_get_issue(DOMAIN, issue_id) is None
+    assert await hass.config_entries.async_unload(entry.entry_id)
+
+
+@pytest.mark.parametrize(
+    ("ended_utc", "started", "wrong"),
+    [
+        # Melbourne, spring: 01:55 plus 10 minutes is 03:05.
+        (datetime(2027, 10, 2, 16, 5, tzinfo=UTC), "01:55", "02:05"),
+        # Autumn: 02:55 plus 10 minutes is 02:05 again.
+        (datetime(2027, 4, 3, 16, 5, tzinfo=UTC), "02:55", "00:55"),
+    ],
+)
+async def test_a_call_over_a_daylight_saving_change_is_not_a_wrong_clock(
+    hass: HomeAssistant,
+    pbx: FakePbx,  # noqa: F811
+    freezer,
+    ended_utc: datetime,
+    started: str,
+    wrong: str,
+) -> None:
+    await hass.config.async_set_time_zone("Australia/Melbourne")
+    entry = await _setup(hass, pbx)
+    registry = ir.async_get(hass)
+    issue_id = f"clock_wrong_{entry.entry_id}"
+    on_line = entry.runtime_data.client._on_line
+    with patch("custom_components.nec_pbx.CLOCK_CHECK_AFTER", timedelta(0)):
+        freezer.move_to(ended_utc)
+        on_line(f"IC 0001  {started}  001   00:10:00  103   0400000000   0:00")
+        assert registry.async_get_issue(DOMAIN, issue_id) is None
+        # Two days on, an hour out is a clock that missed the change.
+        freezer.move_to(ended_utc + timedelta(days=2))
+        on_line(f"IC 0002  {wrong}  001   00:00:30  103   0400000000   0:00")
+        assert registry.async_get_issue(DOMAIN, issue_id) is not None
+    await hass.async_block_till_done()
     assert await hass.config_entries.async_unload(entry.entry_id)

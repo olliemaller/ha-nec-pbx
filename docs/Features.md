@@ -106,7 +106,7 @@ Every call gets a line in the logbook under the phone system's name, for example
 
 If Home Assistant can't reach the call log for 10 minutes, or the connection keeps dropping for that long, a **Repairs** warning says so, with the last error. It clears itself once the connection has stayed up for a minute. No calls are lost in between: the phone system keeps them and sends them on reconnect.
 
-If a new call's time in the call log is more than 15 minutes from the real time, a **Repairs** warning says the phone system's clock looks wrong. Calls that look old send no events, so automations would miss them. It clears itself when a call arrives with the right time. The stored calls sent in the first 5 minutes after connecting aren't checked.
+If a new call's time in the call log is more than 15 minutes from the real time, a **Repairs** warning says the phone system's clock looks wrong. Calls that look old send no events, so automations would miss them. It clears itself when a call arrives with the right time. The stored calls sent in the first 5 minutes after connecting aren't checked, nor are calls in the day after a daylight saving change.
 
 ## How the data updates
 
