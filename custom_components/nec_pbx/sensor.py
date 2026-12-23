@@ -310,8 +310,9 @@ class _PeriodTotal(NecPbxEntity, RestoreSensor):
 
     @callback
     def _new_record(self, record: SmdrRecord) -> None:
-        """Count a call the first time it is seen; replays never arrive here."""
-        if record.start is not None and record.start < period_start(self._period):
+        """Count a call the first time it is seen, in the period it ended in: a call
+        over midnight arrives after the reset. Replays never arrive here."""
+        if (ended := record.ended) is not None and ended < period_start(self._period):
             return
         if not self._matches(record):
             return

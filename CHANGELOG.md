@@ -10,6 +10,7 @@
 - Fixed: when the phone system's clock was wrong, calls looked old and sent no events or notifications, with nothing to say why. A **Repairs** warning now shows the time in the call log next to the real one.
 - Fixed: one FreePBX call sent several ringing events (one when it came in, one for each phone it rang, and one when it was put through), so automations could run more than once. Each call now sends one, with the first phone it rings as the extension. An automation that waits for a particular extension to ring only sees the first one. The event can come up to a second later than before; the **Ringing** sensor doesn't wait.
 - Fixed: changing a name or number on the phonebook's to-do list wasn't picked up until an item was added, removed or ticked off, or the integration reloaded.
+- Fixed: a call over midnight was missing from every total: it ended after the reset, but was dropped because it started before it. It now counts in the day, week and month it ended in. Its date in the call history is still the day it started.
 
 ## 0.11.1
 

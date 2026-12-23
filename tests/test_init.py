@@ -573,3 +573,21 @@ async def test_stored_calls_are_deleted_with_the_entry(
     await hass.config_entries.async_remove(entry.entry_id)
     await hass.async_block_till_done()
     assert key not in hass_storage
+
+
+async def test_a_call_over_midnight_is_counted_on_the_new_day(
+    hass: HomeAssistant, pbx: FakePbx, freezer
+) -> None:
+    entry = await _setup(hass, pbx)
+    midnight = dt_util.start_of_local_day() + timedelta(days=1)
+    freezer.move_to(midnight + timedelta(minutes=10))
+    on_line = entry.runtime_data.client._on_line
+    on_line("IC 0001  23:50  001   00:19:30  103   0400000000   0:08")
+    on_line("IC 0002  23:30  001   00:19:30  103   0400000000   0:08")  # over before midnight
+    await hass.async_block_till_done()
+    assert hass.states.get("sensor.home_phones_calls_today").state == "1"
+    assert float(hass.states.get("sensor.home_phones_talk_time_today").state) == 19.5
+    last = hass.states.get("sensor.home_phones_last_call")
+    assert dt_util.parse_datetime(last.state) == midnight - timedelta(minutes=10)
+    assert last.attributes["duration"] == 1170
+    assert await hass.config_entries.async_unload(entry.entry_id)

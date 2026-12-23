@@ -16,6 +16,8 @@ The phone system is one device, named after the integration (for example *House 
 | Recent calls | Number of calls in the list | `calls` attribute: the last 20 |
 | Last call log line | The raw line from the phone system | Diagnostic, for checking the parser. Disabled by default because it holds callers' numbers; turn it on from the entity's settings |
 
+A call counts in the day, week or month it ended in, so a call over midnight counts on the new day.
+
 The *last call* sensors and the daily totals keep their values over a restart. The recent-calls list and the connection counters aren't written to the recorder database, because they change with every call. Callers' numbers and names aren't written there either; see [Privacy](Troubleshooting.md#privacy).
 
 ### On each extension's device
