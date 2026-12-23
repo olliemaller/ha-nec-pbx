@@ -14,6 +14,10 @@
 - Check SMDR printout is on for the extensions (15-01-03) and the line (14-01-06).
 - Look at the **Last call log line** sensor. If it changes when a call ends, the phone system is sending; see the next section.
 
+## Calls appear, but no events or notifications
+
+Only calls that ended in the last 15 minutes send events, so stored calls aren't announced again after a reconnect. If the phone system's clock is wrong, every call looks old. A **Repairs** warning says so; set the clock and daylight saving on the phone system, or the date order in the options.
+
 ## Calls are read wrongly
 
 SMDR layouts change with the 35-01 and 35-02 settings. The parser reads the line in pieces rather than fixed columns, so most layouts work, but not every one has been seen.

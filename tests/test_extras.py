@@ -11,7 +11,7 @@ from homeassistant.helpers import issue_registry as ir
 import pytest
 from pytest_homeassistant_custom_component.common import async_capture_events
 
-from custom_components.nec_pbx.const import DOMAIN, ISSUE_UNREACHABLE
+from custom_components.nec_pbx.const import DOMAIN, EVENT_CALL, ISSUE_CLOCK, ISSUE_UNREACHABLE
 from custom_components.nec_pbx.logbook import describe_call
 
 from .test_init import FakePbx, _hm, _setup, _wait, pbx  # noqa: F401
@@ -235,3 +235,40 @@ def test_missed_todo_text() -> None:
     record.start, record.caller_name, record.station_name = start.replace(hour=0), None, None
     assert missed_todo_text(record) == "Call back 0491570156 missed 12:42 am at extension 100"
     assert missed_todo_text(SmdrRecord("", number="0491570156")) == "Call back 0491570156"
+
+
+async def test_a_wrong_phone_system_clock_raises_a_repair(
+    hass: HomeAssistant,
+    pbx: FakePbx,  # noqa: F811
+) -> None:
+    calls = async_capture_events(hass, EVENT_CALL)
+    entry = await _setup(hass, pbx)
+    issue_id = ISSUE_CLOCK.format(entry.entry_id)
+    registry = ir.async_get(hass)
+    data = entry.runtime_data
+
+    # Straight after connecting an old call is one from the store.
+    await pbx.send(f"IC 0001  {_hm(120)}  001   00:01:00  103   0400000000   0:08\r\n")
+    await _wait(hass, lambda: len(data.history) == 1)
+    assert registry.async_get_issue(DOMAIN, issue_id) is None
+
+    with patch("custom_components.nec_pbx.CLOCK_CHECK_AFTER", timedelta(0)):
+        # Daylight saving missed: the clock is an hour behind, or an hour ahead.
+        for number, minutes_ago in ((2, 62), (3, -58)):
+            line = f"IC 000{number}  {_hm(minutes_ago)}  001   00:01:00  103   0400000000   0:08"
+            await pbx.send(f"{line}\r\n")
+            await _wait(hass, lambda number=number: len(data.history) == number)
+            issue = registry.async_get_issue(DOMAIN, issue_id)
+            assert issue.translation_key == "clock_wrong"
+            assert "0400000000" not in str(issue.translation_placeholders)
+        assert calls == []
+
+        # A stored call printed again says nothing about the clock.
+        await pbx.send(f"{line}\r\n")
+        await _wait(hass, lambda: data.replayed_lines == 1)
+        assert registry.async_get_issue(DOMAIN, issue_id) is not None
+
+        await pbx.send(f"IC 0004  {_hm(2)}  001   00:01:00  103   0400000000   0:08\r\n")
+        await _wait(hass, lambda: len(calls) == 1)
+        assert registry.async_get_issue(DOMAIN, issue_id) is None
+    assert await hass.config_entries.async_unload(entry.entry_id)

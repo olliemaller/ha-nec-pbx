@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from collections import OrderedDict, deque
 from dataclasses import dataclass, field
+from datetime import datetime
 import logging
 import re
 from typing import Any
@@ -54,6 +55,7 @@ except ImportError:  # pragma: no cover - older Home Assistant
 
 from .attendant import AttendantApi, AttendantCoordinator, unencrypted_off_lan
 from .const import (
+    CLOCK_CHECK_AFTER,
     CONF_AMI_HOST,
     CONF_AMI_PORT,
     CONF_AMI_SECRET,
@@ -73,6 +75,7 @@ from .const import (
     EVENT_MISSED_CALL,
     EVENT_RINGING,
     HISTORY_CALLS,
+    ISSUE_CLOCK,
     ISSUE_UNREACHABLE,
     LIVE_WINDOW,
     OUTAGE_ISSUE_AFTER,
@@ -365,6 +368,8 @@ async def async_setup_entry(hass: HomeAssistant, entry: NecPbxConfigEntry) -> bo
     extensions, phonebook = _options(entry)
     signal = SIGNAL_UPDATE.format(entry.entry_id)
     issue_id = ISSUE_UNREACHABLE.format(entry.entry_id)
+    clock_issue_id = ISSUE_CLOCK.format(entry.entry_id)
+    connected_at = hass.loop.time()
     outage_timer: CALLBACK_TYPE | None = None  # until the issue is raised or cleared
     down_since: float | None = None
     store = _store(hass, entry)
@@ -424,9 +429,38 @@ async def async_setup_entry(hass: HomeAssistant, entry: NecPbxConfigEntry) -> bo
             outage_timer()
             outage_timer = None
         ir.async_delete_issue(hass, DOMAIN, issue_id)
+        ir.async_delete_issue(hass, DOMAIN, clock_issue_id)
+
+    @callback
+    def _check_clock(ended: datetime) -> None:
+        """A call is printed as it ends. After the stored calls sent on connecting, one
+        that ended long before or after now means a wrong clock (or date order), and
+        calls it makes look old send no events."""
+        if hass.loop.time() - connected_at < CLOCK_CHECK_AFTER.total_seconds():
+            return
+        now = dt_util.now()
+        if abs(now - ended) <= LIVE_WINDOW:
+            ir.async_delete_issue(hass, DOMAIN, clock_issue_id)
+            return
+        ir.async_create_issue(
+            hass,
+            DOMAIN,
+            clock_issue_id,
+            is_fixable=False,
+            severity=ir.IssueSeverity.WARNING,
+            translation_key="clock_wrong",
+            translation_placeholders={
+                "name": entry.title,
+                "logged": f"{ended:%Y-%m-%d %H:%M}",
+                "received": f"{now:%Y-%m-%d %H:%M}",
+            },
+        )
 
     @callback
     def _on_state(connected: bool) -> None:
+        nonlocal connected_at
+        if connected:
+            connected_at = hass.loop.time()
         _watch_outage(connected)
         async_dispatcher_send(hass, signal)
 
@@ -455,10 +489,12 @@ async def async_setup_entry(hass: HomeAssistant, entry: NecPbxConfigEntry) -> bo
             _LOGGER.debug("Unreadable SMDR line: %r", redact_line(line))
             async_dispatcher_send(hass, signal)
             return
-        if record.start is None:
-            record.start = dt_util.now()
         key = line_key(line)
         first_time = key not in data.seen
+        if first_time and record.ended is not None:
+            _check_clock(record.ended)
+        if record.start is None:
+            record.start = dt_util.now()
         if first_time:
             data.seen[key] = None
             while len(data.seen) > SEEN_LINES:

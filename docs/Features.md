@@ -104,6 +104,8 @@ Every call gets a line in the logbook under the phone system's name, for example
 
 If Home Assistant can't reach the call log for 10 minutes, or the connection keeps dropping for that long, a **Repairs** warning says so, with the last error. It clears itself once the connection has stayed up for a minute. No calls are lost in between: the phone system keeps them and sends them on reconnect.
 
+If a new call's time in the call log is more than 15 minutes from the real time, a **Repairs** warning says the phone system's clock looks wrong. Calls that look old send no events, so automations would miss them. It clears itself when a call arrives with the right time. The stored calls sent in the first 5 minutes after connecting aren't checked.
+
 ## How the data updates
 
 Nothing is polled. The phone system pushes each call record over the SMDR connection the moment a call ends, and the entities update straight away. FreePBX pushes ringing, answered and ended as they happen. FreePBX also pushes do-not-disturb changes through its `Custom:DND<extension>` hint. The switches still read the state on a timer as a fallback: every 30 seconds until FreePBX has pushed a change, then every 5 minutes. If FreePBX's do-not-disturb hints are off (Settings > Advanced Settings), they simply keep checking every 30 seconds.

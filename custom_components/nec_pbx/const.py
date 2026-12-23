@@ -65,6 +65,11 @@ OUTAGE_ISSUE_AFTER: Final = timedelta(minutes=10)
 OUTAGE_OVER_AFTER: Final = timedelta(minutes=1)
 ISSUE_UNREACHABLE: Final = "call_log_unreachable_{}"
 
+# Calls arriving this long after connecting are new ones, not the stored calls, so
+# their times show whether the phone system's clock is right.
+CLOCK_CHECK_AFTER: Final = timedelta(minutes=5)
+ISSUE_CLOCK: Final = "clock_wrong_{}"
+
 # AI attendant add-on.
 SERVICE_ATTENDANT_MARK_DONE: Final = "attendant_mark_message_done"
 SERVICE_ATTENDANT_SET_ANSWERING: Final = "attendant_set_answering"
