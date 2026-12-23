@@ -26,8 +26,6 @@ from homeassistant.config_entries import ConfigEntry
 from homeassistant.const import CONF_HOST, CONF_PORT, Platform
 from homeassistant.core import (
     CALLBACK_TYPE,
-    Event,
-    EventStateChangedData,
     HomeAssistant,
     ServiceCall,
     ServiceResponse,
@@ -42,7 +40,11 @@ from homeassistant.helpers import (
 )
 from homeassistant.helpers.aiohttp_client import async_get_clientsession
 from homeassistant.helpers.dispatcher import async_dispatcher_send
-from homeassistant.helpers.event import async_call_later, async_track_state_change_event
+from homeassistant.helpers.event import (
+    async_call_later,
+    async_track_state_change_event,
+    async_track_state_report_event,
+)
 from homeassistant.helpers.storage import Store
 from homeassistant.helpers.typing import ConfigType
 from homeassistant.util import dt as dt_util
@@ -561,7 +563,7 @@ async def async_setup_entry(hass: HomeAssistant, entry: NecPbxConfigEntry) -> bo
 
     if todo_entity := entry.options.get(CONF_PHONEBOOK_TODO):
 
-        async def _load_todo(_event: Event[EventStateChangedData] | None = None) -> None:
+        async def _load_todo(_event: object = None) -> None:
             if hass.states.get(todo_entity) is None:
                 return  # the list isn't loaded yet; its first state change brings us back
             try:
@@ -584,7 +586,10 @@ async def async_setup_entry(hass: HomeAssistant, entry: NecPbxConfigEntry) -> bo
             _LOGGER.debug("Phonebook: %d entries from %s", len(data.todo_phonebook), todo_entity)
             async_dispatcher_send(hass, signal)
 
+        # The list's state is its number of open items: an edited name or number doesn't
+        # change it, only reports it again.
         entry.async_on_unload(async_track_state_change_event(hass, [todo_entity], _load_todo))
+        entry.async_on_unload(async_track_state_report_event(hass, [todo_entity], _load_todo))
         entry.async_create_background_task(hass, _load_todo(), "nec_pbx phonebook")
 
     # Older versions saved the address with any spaces typed around it.

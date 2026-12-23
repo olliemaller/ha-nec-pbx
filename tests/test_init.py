@@ -480,6 +480,14 @@ async def test_phonebook_from_todo_list_and_save_caller(hass: HomeAssistant, pbx
         await pbx.connected.wait()
     await _wait(hass, lambda: entry.runtime_data.phonebook.get("0491570199") == "Jordan")
 
+    # An edited item leaves the list's state (its number of items) as it was.
+    items[0]["summary"] = "Jo"
+    hass.states.async_set("todo.phonebook", "1")
+    await _wait(hass, lambda: entry.runtime_data.phonebook.get("0491570199") == "Jo")
+    items[0]["summary"] = "Jordan"
+    hass.states.async_set("todo.phonebook", "1")
+    await _wait(hass, lambda: entry.runtime_data.phonebook.get("0491570199") == "Jordan")
+
     await pbx.send(f"IC 0001  {_hm(3)}  001   00:01:00  103   0491570199   0:05\r\n")
     await pbx.send(f"IC 0002  {_hm(2)}  001   00:00:30  103   0491570123   0:04\r\n")
     await _wait(hass, lambda: len(calls) == 2)
