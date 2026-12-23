@@ -6,6 +6,7 @@
 - Fixed: **Reconfigure** and **Reauthenticate** reloaded the integration twice, so the phone system's only call log connection was opened, dropped and opened again. Newer Home Assistant versions also logged a warning about it.
 - Privacy: the **Call history** calendar's `message` attribute (the last caller's name and number) was written to the recorder database. It no longer is. What's already recorded goes when the recorder purges it, or straight away with the `recorder.purge_entities` action on the calendar.
 - Privacy: the stored calls (numbers and names included) stayed in Home Assistant's `.storage` folder after the integration was deleted. They are now deleted with it. Files left by phone systems you deleted earlier are named `nec_pbx.<id>.seen` and can be deleted by hand.
+- Fixed: a call log connection that kept dropping never raised the **call log not connected** repair, or made it come and go. Time spent flapping now counts as an outage, and the repair clears once the connection has stayed up for a minute.
 
 ## 0.11.1
 

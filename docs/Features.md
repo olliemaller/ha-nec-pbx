@@ -102,7 +102,7 @@ Every call gets a line in the logbook under the phone system's name, for example
 
 ## Repairs
 
-If Home Assistant can't reach the call log for 10 minutes, a **Repairs** warning says so, with the last error. It clears itself when the connection comes back. No calls are lost in between: the phone system keeps them and sends them on reconnect.
+If Home Assistant can't reach the call log for 10 minutes, or the connection keeps dropping for that long, a **Repairs** warning says so, with the last error. It clears itself once the connection has stayed up for a minute. No calls are lost in between: the phone system keeps them and sends them on reconnect.
 
 ## How the data updates
 

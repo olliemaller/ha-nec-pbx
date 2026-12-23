@@ -61,6 +61,8 @@ LIVE_WINDOW: Final = timedelta(minutes=15)
 
 # Raise a Repairs issue when the call log has been unreachable this long.
 OUTAGE_ISSUE_AFTER: Final = timedelta(minutes=10)
+# The outage is over once the call log has stayed connected this long.
+OUTAGE_OVER_AFTER: Final = timedelta(minutes=1)
 ISSUE_UNREACHABLE: Final = "call_log_unreachable_{}"
 
 # AI attendant add-on.

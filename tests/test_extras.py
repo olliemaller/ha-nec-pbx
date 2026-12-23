@@ -9,6 +9,7 @@ from unittest.mock import patch
 from homeassistant.core import HomeAssistant
 from homeassistant.helpers import issue_registry as ir
 import pytest
+from pytest_homeassistant_custom_component.common import async_capture_events
 
 from custom_components.nec_pbx.const import DOMAIN, ISSUE_UNREACHABLE
 from custom_components.nec_pbx.logbook import describe_call
@@ -77,6 +78,7 @@ def test_logbook_sentences(data: dict, text: str) -> None:
 async def test_outage_raises_and_clears_a_repair(hass: HomeAssistant, pbx: FakePbx) -> None:  # noqa: F811
     with (
         patch("custom_components.nec_pbx.OUTAGE_ISSUE_AFTER", timedelta(seconds=0.2)),
+        patch("custom_components.nec_pbx.OUTAGE_OVER_AFTER", timedelta(seconds=0.1)),
         patch("aionecpbx.client.RECONNECT_MIN", 0.6),
     ):
         entry = await _setup(hass, pbx)
@@ -97,6 +99,31 @@ async def test_outage_raises_and_clears_a_repair(hass: HomeAssistant, pbx: FakeP
         async with asyncio.timeout(5):
             await pbx.connected.wait()
         await _wait(hass, lambda: registry.async_get_issue(DOMAIN, issue_id) is None, timeout=5)
+        assert await hass.config_entries.async_unload(entry.entry_id)
+
+
+async def test_a_flapping_connection_raises_one_repair(hass: HomeAssistant, pbx: FakePbx) -> None:  # noqa: F811
+    """A phone system that accepts and drops the connection is still an outage."""
+    changes = async_capture_events(hass, ir.EVENT_REPAIRS_ISSUE_REGISTRY_UPDATED)
+    with (
+        patch("custom_components.nec_pbx.OUTAGE_ISSUE_AFTER", timedelta(seconds=0.5)),
+        patch("custom_components.nec_pbx.OUTAGE_OVER_AFTER", timedelta(seconds=0.4)),
+        patch("aionecpbx.client.RECONNECT_MIN", 0.05),
+        patch("aionecpbx.client.RECONNECT_MAX", 0.05),
+    ):
+        entry = await _setup(hass, pbx)
+        issue_id = ISSUE_UNREACHABLE.format(entry.entry_id)
+        registry = ir.async_get(hass)
+        for _ in range(15):
+            await pbx.drop_clients()
+            async with asyncio.timeout(3):
+                await pbx.connected.wait()
+            await asyncio.sleep(0.05)
+        assert registry.async_get_issue(DOMAIN, issue_id) is not None
+        assert "remove" not in [change.data["action"] for change in changes]
+
+        # Left alone, the connection stays up and the repair goes away.
+        await _wait(hass, lambda: registry.async_get_issue(DOMAIN, issue_id) is None)
         assert await hass.config_entries.async_unload(entry.entry_id)
 
 

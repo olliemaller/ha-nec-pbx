@@ -76,6 +76,7 @@ from .const import (
     ISSUE_UNREACHABLE,
     LIVE_WINDOW,
     OUTAGE_ISSUE_AFTER,
+    OUTAGE_OVER_AFTER,
     RECENT_CALLS,
     SEEN_LINES,
     SERVICE_ATTENDANT_MARK_DONE,
@@ -364,7 +365,8 @@ async def async_setup_entry(hass: HomeAssistant, entry: NecPbxConfigEntry) -> bo
     extensions, phonebook = _options(entry)
     signal = SIGNAL_UPDATE.format(entry.entry_id)
     issue_id = ISSUE_UNREACHABLE.format(entry.entry_id)
-    outage_timer: CALLBACK_TYPE | None = None
+    outage_timer: CALLBACK_TYPE | None = None  # until the issue is raised or cleared
+    down_since: float | None = None
     store = _store(hass, entry)
     stored = await store.async_load() or {}
     seen: OrderedDict[str, None] = OrderedDict.fromkeys(stored.get("lines", [])[-SEEN_LINES:])
@@ -395,18 +397,25 @@ async def async_setup_entry(hass: HomeAssistant, entry: NecPbxConfigEntry) -> bo
         )
 
     @callback
+    def _outage_over(_now: object) -> None:
+        nonlocal down_since, outage_timer
+        down_since = outage_timer = None
+        ir.async_delete_issue(hass, DOMAIN, issue_id)
+
+    @callback
     def _watch_outage(connected: bool) -> None:
-        """Repairs issue after a long outage; cleared as soon as the call log is back."""
-        nonlocal outage_timer
+        """Repairs issue after a long outage. A connection that keeps dropping is still
+        an outage: it only ends once the call log has stayed connected for a while."""
+        nonlocal down_since, outage_timer
+        if outage_timer:
+            outage_timer()
         if connected:
-            if outage_timer:
-                outage_timer()
-                outage_timer = None
-            ir.async_delete_issue(hass, DOMAIN, issue_id)
-        elif outage_timer is None:
-            outage_timer = async_call_later(
-                hass, OUTAGE_ISSUE_AFTER.total_seconds(), _raise_outage_issue
-            )
+            outage_timer = async_call_later(hass, OUTAGE_OVER_AFTER, _outage_over)
+            return
+        now = hass.loop.time()
+        down_since = down_since or now
+        left = OUTAGE_ISSUE_AFTER.total_seconds() - (now - down_since)
+        outage_timer = async_call_later(hass, max(left, 0), _raise_outage_issue)
 
     @callback
     def _stop_watching() -> None:
