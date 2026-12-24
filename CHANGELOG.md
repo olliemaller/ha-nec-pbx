@@ -1,6 +1,8 @@
 # Changelog
 
-## Unreleased
+## 0.12.0
+
+Released 24 December 2026.
 
 Needs aionecpbx 0.3.1. With 0.3.0, a call just after midnight can raise the new clock warning when the phone system's clock is a few minutes ahead, and a do-not-disturb state that FreePBX refuses to give shows as off.
 
@@ -10,7 +12,7 @@ Needs aionecpbx 0.3.1. With 0.3.0, a call just after midnight can raise the new 
 - Privacy: the stored calls (numbers and names included) stayed in Home Assistant's `.storage` folder after the integration was deleted. They are now deleted with it. Files left by phone systems you deleted earlier are named `nec_pbx.<id>.seen` and can be deleted by hand.
 - Fixed: a call log connection that kept dropping never raised the **call log not connected** repair, or made it come and go. Time spent flapping now counts as an outage, and the repair clears once the connection has stayed up for a minute.
 - Fixed: when the phone system's clock was wrong, calls looked old and sent no events or notifications, with nothing to say why. A **Repairs** warning now shows the time in the call log next to the real one. Calls in the day after a daylight saving change aren't checked.
-- Fixed: one FreePBX call to one phone sent two ringing events, one when it came in and one when the phone rang, so automations could run twice. The first event now waits up to a second for the phone, and a call sends one `nec_pbx_ringing` and one ringing `nec_pbx_live_call` for each different extension it rings. Both have a new `first` field, `true` only on the call's first ringing event. The **Live call** entity has one ringing event per call, so callers are announced once. The **Ringing** sensor doesn't wait.
+- Fixed: one FreePBX call to one phone sent two ringing events, one when it came in and one when the phone rang, so automations could run twice. The first event now waits up to a second for the phone, and a call sends one `nec_pbx_ringing` and one ringing `nec_pbx_live_call` for each different extension it rings. Both have a new `first` field, `true` only on the call's first ringing event. The **Live call** entity has one ringing event per call, so callers are announced once. The **Ringing** sensor doesn't wait. If a phone rings within that second, no event carries the number the call came in on: an automation that filters `extension` on that number should use the phone's extension.
 - Fixed: changing a name or number on the phonebook's to-do list wasn't picked up until an item was added, removed or ticked off, or the integration reloaded.
 - Fixed: a call over midnight was missing from every total: it ended after the reset, but was dropped because it started before it. It now counts in the day, week and month it ended in. Its date in the call history is still the day it started.
 - Fixed: `save_caller` for a number already in the typed phonebook. The old name stayed when the number was written as `+61 …`, and otherwise the number was listed twice, so the options could no longer be saved ("Every line needs a colon"). It now replaces the old line. If your phonebook lists a number twice, delete one of the lines.
