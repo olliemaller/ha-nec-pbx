@@ -2,7 +2,7 @@
 
 ## Unreleased
 
-Needs the next aionecpbx release (after 0.3.0). With 0.3.0, a call just after midnight can raise the new clock warning when the phone system's clock is a few minutes ahead, and a do-not-disturb state that FreePBX refuses to give shows as off.
+Needs aionecpbx 0.3.1. With 0.3.0, a call just after midnight can raise the new clock warning when the phone system's clock is a few minutes ahead, and a do-not-disturb state that FreePBX refuses to give shows as off.
 
 - Fixed: spaces typed around the phone system's or FreePBX's address were kept, so the connection could fail. They are now removed, and a FreePBX address already saved with spaces works.
 - Fixed: **Reconfigure** and **Reauthenticate** reloaded the integration twice, so the phone system's only call log connection was opened, dropped and opened again. Newer Home Assistant versions also logged a warning about it.
