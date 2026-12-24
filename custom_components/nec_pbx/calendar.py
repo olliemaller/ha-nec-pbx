@@ -49,6 +49,8 @@ class NecPbxCallHistory(NecPbxEntity, CalendarEntity):
     """Calls on a calendar, for a day or week view of who rang and when."""
 
     _attr_translation_key = "call_history"
+    # The last call's sentence and raw line name the caller; keep them out of the recorder.
+    _unrecorded_attributes = frozenset({"message", "description"})
 
     def __init__(self, entry: NecPbxConfigEntry) -> None:
         super().__init__(entry, "call_history")

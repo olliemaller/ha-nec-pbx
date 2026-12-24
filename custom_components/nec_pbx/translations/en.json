@@ -294,7 +294,11 @@
   "issues": {
     "call_log_unreachable": {
       "title": "{name}: call log not connected",
-      "description": "Home Assistant hasn't been able to read the call log from the phone system at {address} for over 10 minutes (last error: {error}).\n\nCalls made in the meantime aren't lost: the phone system keeps them and sends them when the connection comes back. Check that the phone system is on, that its address hasn't changed, and that no other program (such as call-logging software) is connected to the SMDR port. This message clears itself once the call log reconnects."
+      "description": "Home Assistant hasn't been able to stay connected to the call log on the phone system at {address} for over 10 minutes (last error: {error}).\n\nCalls made in the meantime aren't lost: the phone system keeps them and sends them when the connection comes back. Check that the phone system is on, that its address hasn't changed, and that no other program (such as call-logging software) is connected to the SMDR port. This message clears itself once the call log has stayed connected for a minute."
+    },
+    "clock_wrong": {
+      "title": "{name}: call times are wrong",
+      "description": "A call that arrived at {received} is in the phone system's call log as ending at {logged}. The phone system's clock is probably wrong.\n\nHome Assistant treats a call that looks old as one from the stored call log: it sends no events or notifications for it, and can count it on the wrong day. Check the date, time and daylight saving on the phone system. If they are right, check **Date order in the call log** in this integration's options. This message clears itself when a call arrives with the right time."
     }
   },
   "selector": {

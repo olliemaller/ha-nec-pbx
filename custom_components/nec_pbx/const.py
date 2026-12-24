@@ -41,8 +41,10 @@ SIGNAL_LIVE: Final = "nec_pbx_live_{}"  # live call change from FreePBX
 SIGNAL_DND: Final = "nec_pbx_dnd_{}"  # FreePBX said do-not-disturb changed: (extension, on)
 # Once FreePBX has pushed a do-not-disturb change, the switches only poll this often.
 DND_FALLBACK_POLL: Final = timedelta(minutes=5)
-EVENT_RINGING: Final = "nec_pbx_ringing"  # a phone started ringing (FreePBX)
+EVENT_RINGING: Final = "nec_pbx_ringing"  # a call rings an extension (FreePBX)
 EVENT_LIVE: Final = "nec_pbx_live_call"  # ringing / answered / ended (FreePBX)
+# The ringing event waits up to this long for FreePBX to say which phone rings.
+RINGING_WAIT: Final = 1.0
 HISTORY_CALLS: Final = 500  # calls kept for the call history calendar
 # A call seen for the first time (not a replay): daily totals count these.
 SIGNAL_NEW_RECORD: Final = "nec_pbx_new_record_{}"
@@ -61,7 +63,14 @@ LIVE_WINDOW: Final = timedelta(minutes=15)
 
 # Raise a Repairs issue when the call log has been unreachable this long.
 OUTAGE_ISSUE_AFTER: Final = timedelta(minutes=10)
+# The outage is over once the call log has stayed connected this long.
+OUTAGE_OVER_AFTER: Final = timedelta(minutes=1)
 ISSUE_UNREACHABLE: Final = "call_log_unreachable_{}"
+
+# Calls arriving this long after connecting are new ones, not the stored calls, so
+# their times show whether the phone system's clock is right.
+CLOCK_CHECK_AFTER: Final = timedelta(minutes=5)
+ISSUE_CLOCK: Final = "clock_wrong_{}"
 
 # AI attendant add-on.
 SERVICE_ATTENDANT_MARK_DONE: Final = "attendant_mark_message_done"

@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from collections import OrderedDict, deque
 from dataclasses import dataclass, field
+from datetime import datetime, timedelta
 import logging
 import re
 from typing import Any
@@ -25,8 +26,6 @@ from homeassistant.config_entries import ConfigEntry
 from homeassistant.const import CONF_HOST, CONF_PORT, Platform
 from homeassistant.core import (
     CALLBACK_TYPE,
-    Event,
-    EventStateChangedData,
     HomeAssistant,
     ServiceCall,
     ServiceResponse,
@@ -41,7 +40,11 @@ from homeassistant.helpers import (
 )
 from homeassistant.helpers.aiohttp_client import async_get_clientsession
 from homeassistant.helpers.dispatcher import async_dispatcher_send
-from homeassistant.helpers.event import async_call_later, async_track_state_change_event
+from homeassistant.helpers.event import (
+    async_call_later,
+    async_track_state_change_event,
+    async_track_state_report_event,
+)
 from homeassistant.helpers.storage import Store
 from homeassistant.helpers.typing import ConfigType
 from homeassistant.util import dt as dt_util
@@ -54,6 +57,7 @@ except ImportError:  # pragma: no cover - older Home Assistant
 
 from .attendant import AttendantApi, AttendantCoordinator, unencrypted_off_lan
 from .const import (
+    CLOCK_CHECK_AFTER,
     CONF_AMI_HOST,
     CONF_AMI_PORT,
     CONF_AMI_SECRET,
@@ -73,10 +77,13 @@ from .const import (
     EVENT_MISSED_CALL,
     EVENT_RINGING,
     HISTORY_CALLS,
+    ISSUE_CLOCK,
     ISSUE_UNREACHABLE,
     LIVE_WINDOW,
     OUTAGE_ISSUE_AFTER,
+    OUTAGE_OVER_AFTER,
     RECENT_CALLS,
+    RINGING_WAIT,
     SEEN_LINES,
     SERVICE_ATTENDANT_MARK_DONE,
     SERVICE_ATTENDANT_SET_ANSWERING,
@@ -149,6 +156,12 @@ def _newer(record: SmdrRecord, current: SmdrRecord | None) -> bool:
     if current is None or current.start is None or record.start is None:
         return True
     return record.start >= current.start
+
+
+def parse_phonebook(text: str) -> dict[str, str]:
+    """The typed phonebook, with numbers written the way every other list has them
+    ("+61 400 000 000" as "0400000000"), so one number can't have two names."""
+    return {normalise_number(number): name for number, name in parse_mapping(text).items()}
 
 
 _RE_PHONE = re.compile(r"\+?\d[\d ()-]{5,}\d")
@@ -270,6 +283,7 @@ async def async_setup(hass: HomeAssistant, config: ConfigType) -> bool:
                 translation_placeholders={"number": number},
             )
         name = call.data["name"].strip()
+        key = normalise_number(number)
         todo = entry.options.get(CONF_PHONEBOOK_TODO)
         if todo:
             await hass.services.async_call(
@@ -279,12 +293,16 @@ async def async_setup(hass: HomeAssistant, config: ConfigType) -> bool:
                 blocking=True,
             )
         else:
-            text = entry.options.get(CONF_PHONEBOOK, "")
-            line = f"{normalise_number(number)}: {name}"
+            # Replace the number's old line: the options refuse a number listed twice.
+            lines = [
+                line
+                for line in entry.options.get(CONF_PHONEBOOK, "").splitlines()
+                if parse_phonebook(line).keys() != {key}
+            ]
+            text = "\n".join([*lines, f"{key}: {name}"])
             hass.config_entries.async_update_entry(
-                entry, options={**entry.options, CONF_PHONEBOOK: f"{text}\n{line}".strip()}
+                entry, options={**entry.options, CONF_PHONEBOOK: text.strip()}
             )
-        key = normalise_number(number)
         if todo:
             data.todo_phonebook[key] = name  # the list's own update refreshes it too
         else:
@@ -350,8 +368,13 @@ async def async_setup(hass: HomeAssistant, config: ConfigType) -> bool:
 
 def _options(entry: ConfigEntry) -> tuple[dict[str, str], dict[str, str]]:
     extensions = parse_mapping(entry.options.get(CONF_EXTENSIONS, ""))
-    phonebook = parse_mapping(entry.options.get(CONF_PHONEBOOK, ""))
+    phonebook = parse_phonebook(entry.options.get(CONF_PHONEBOOK, ""))
     return extensions, phonebook
+
+
+def _store(hass: HomeAssistant, entry: NecPbxConfigEntry) -> Store[dict[str, Any]]:
+    """The saved calls: lines already counted, and the call history."""
+    return Store(hass, STORAGE_VERSION, f"{DOMAIN}.{entry.entry_id}.seen")
 
 
 async def async_setup_entry(hass: HomeAssistant, entry: NecPbxConfigEntry) -> bool:
@@ -359,8 +382,11 @@ async def async_setup_entry(hass: HomeAssistant, entry: NecPbxConfigEntry) -> bo
     extensions, phonebook = _options(entry)
     signal = SIGNAL_UPDATE.format(entry.entry_id)
     issue_id = ISSUE_UNREACHABLE.format(entry.entry_id)
-    outage_timer: CALLBACK_TYPE | None = None
-    store: Store[dict[str, Any]] = Store(hass, STORAGE_VERSION, f"{DOMAIN}.{entry.entry_id}.seen")
+    clock_issue_id = ISSUE_CLOCK.format(entry.entry_id)
+    connected_at = hass.loop.time()
+    outage_timer: CALLBACK_TYPE | None = None  # until the issue is raised or cleared
+    down_since: float | None = None
+    store = _store(hass, entry)
     stored = await store.async_load() or {}
     seen: OrderedDict[str, None] = OrderedDict.fromkeys(stored.get("lines", [])[-SEEN_LINES:])
     history: list[dict[str, Any]] = list(stored.get("history", []))[-HISTORY_CALLS:]
@@ -390,18 +416,25 @@ async def async_setup_entry(hass: HomeAssistant, entry: NecPbxConfigEntry) -> bo
         )
 
     @callback
+    def _outage_over(_now: object) -> None:
+        nonlocal down_since, outage_timer
+        down_since = outage_timer = None
+        ir.async_delete_issue(hass, DOMAIN, issue_id)
+
+    @callback
     def _watch_outage(connected: bool) -> None:
-        """Repairs issue after a long outage; cleared as soon as the call log is back."""
-        nonlocal outage_timer
+        """Repairs issue after a long outage. A connection that keeps dropping is still
+        an outage: it only ends once the call log has stayed connected for a while."""
+        nonlocal down_since, outage_timer
+        if outage_timer:
+            outage_timer()
         if connected:
-            if outage_timer:
-                outage_timer()
-                outage_timer = None
-            ir.async_delete_issue(hass, DOMAIN, issue_id)
-        elif outage_timer is None:
-            outage_timer = async_call_later(
-                hass, OUTAGE_ISSUE_AFTER.total_seconds(), _raise_outage_issue
-            )
+            outage_timer = async_call_later(hass, OUTAGE_OVER_AFTER, _outage_over)
+            return
+        now = hass.loop.time()
+        down_since = down_since or now
+        left = OUTAGE_ISSUE_AFTER.total_seconds() - (now - down_since)
+        outage_timer = async_call_later(hass, max(left, 0), _raise_outage_issue)
 
     @callback
     def _stop_watching() -> None:
@@ -410,9 +443,40 @@ async def async_setup_entry(hass: HomeAssistant, entry: NecPbxConfigEntry) -> bo
             outage_timer()
             outage_timer = None
         ir.async_delete_issue(hass, DOMAIN, issue_id)
+        ir.async_delete_issue(hass, DOMAIN, clock_issue_id)
+
+    @callback
+    def _check_clock(ended: datetime) -> None:
+        """A call is printed as it ends. After the stored calls sent on connecting, one
+        that ended long before or after now means a wrong clock (or date order), and
+        calls it makes look old send no events."""
+        if hass.loop.time() - connected_at < CLOCK_CHECK_AFTER.total_seconds():
+            return
+        now = dt_util.now()
+        if now.utcoffset() != (now - timedelta(days=1)).utcoffset():
+            return  # daylight saving just changed: the call or the clock may span it
+        if abs(now - ended) <= LIVE_WINDOW:
+            ir.async_delete_issue(hass, DOMAIN, clock_issue_id)
+            return
+        ir.async_create_issue(
+            hass,
+            DOMAIN,
+            clock_issue_id,
+            is_fixable=False,
+            severity=ir.IssueSeverity.WARNING,
+            translation_key="clock_wrong",
+            translation_placeholders={
+                "name": entry.title,
+                "logged": f"{ended:%Y-%m-%d %H:%M}",
+                "received": f"{now:%Y-%m-%d %H:%M}",
+            },
+        )
 
     @callback
     def _on_state(connected: bool) -> None:
+        nonlocal connected_at
+        if connected:
+            connected_at = hass.loop.time()
         _watch_outage(connected)
         async_dispatcher_send(hass, signal)
 
@@ -441,10 +505,12 @@ async def async_setup_entry(hass: HomeAssistant, entry: NecPbxConfigEntry) -> bo
             _LOGGER.debug("Unreadable SMDR line: %r", redact_line(line))
             async_dispatcher_send(hass, signal)
             return
-        if record.start is None:
-            record.start = dt_util.now()
         key = line_key(line)
         first_time = key not in data.seen
+        if first_time and record.ended is not None:
+            _check_clock(record.ended)
+        if record.start is None:
+            record.start = dt_util.now()
         if first_time:
             data.seen[key] = None
             while len(data.seen) > SEEN_LINES:
@@ -510,7 +576,7 @@ async def async_setup_entry(hass: HomeAssistant, entry: NecPbxConfigEntry) -> bo
 
     if todo_entity := entry.options.get(CONF_PHONEBOOK_TODO):
 
-        async def _load_todo(_event: Event[EventStateChangedData] | None = None) -> None:
+        async def _load_todo(_event: object = None) -> None:
             if hass.states.get(todo_entity) is None:
                 return  # the list isn't loaded yet; its first state change brings us back
             try:
@@ -533,18 +599,61 @@ async def async_setup_entry(hass: HomeAssistant, entry: NecPbxConfigEntry) -> bo
             _LOGGER.debug("Phonebook: %d entries from %s", len(data.todo_phonebook), todo_entity)
             async_dispatcher_send(hass, signal)
 
+        # The list's state is its number of open items: an edited name or number doesn't
+        # change it, only reports it again.
         entry.async_on_unload(async_track_state_change_event(hass, [todo_entity], _load_todo))
+        entry.async_on_unload(async_track_state_report_event(hass, [todo_entity], _load_todo))
         entry.async_create_background_task(hass, _load_todo(), "nec_pbx phonebook")
 
-    if entry.options.get(CONF_AMI_HOST):
+    # Older versions saved the address with any spaces typed around it.
+    if ami_host := entry.options.get(CONF_AMI_HOST, "").strip():
+        # Per call: the extensions its ringing events named, and while the first event
+        # waits, how to cancel that and the extension the call came in on.
+        rang: dict[str, set[str | None]] = {}
+        waits: dict[str, tuple[CALLBACK_TYPE, str | None]] = {}
 
         @callback
         def _on_live(call: LiveCall, change: str) -> None:
+            """One ringing event per extension. FreePBX first says a call came in, then
+            which phones it rings: the first event waits a moment for the first phone."""
+            entry.runtime_data.last_live = call
+            uid = call.uniqueid
+            if change != "ringing":
+                if uid in waits:
+                    _ring(call)
+                _fire_live(call, change)
+                if change == "ended":
+                    rang.pop(uid, None)
+            elif uid not in rang:
+
+                @callback
+                def _waited(_now: datetime) -> None:
+                    _ring(call)
+
+                rang[uid] = set()
+                waits[uid] = (async_call_later(hass, RINGING_WAIT, _waited), call.extension)
+            elif uid not in waits or call.extension != waits[uid][1]:
+                _ring(call)
+            async_dispatcher_send(hass, signal)
+
+        @callback
+        def _ring(call: LiveCall) -> None:
+            """Send a ringing event, unless the call already sent one for this extension."""
+            if wait := waits.pop(call.uniqueid, None):
+                wait[0]()
+            seen = rang[call.uniqueid]
+            if seen and (call.extension is None or call.extension in seen):
+                return
+            first = not seen
+            seen.add(call.extension)
+            _fire_live(call, "ringing", first=first)
+
+        @callback
+        def _fire_live(call: LiveCall, change: str, *, first: bool = True) -> None:
             data = entry.runtime_data
-            data.last_live = call
             name = call.caller_name or lookup_name(call.caller_number or "", data.phonebook)
             book_name = lookup_name(call.caller_number or "", data.phonebook)
-            event_data = {
+            event_data: dict[str, Any] = {
                 "entry_id": entry.entry_id,
                 "change": change,
                 "number": call.caller_number,
@@ -552,11 +661,12 @@ async def async_setup_entry(hass: HomeAssistant, entry: NecPbxConfigEntry) -> bo
                 "extension": call.extension,
                 "station_name": data.extensions.get(call.extension or ""),
             }
-            hass.bus.async_fire(EVENT_LIVE, event_data)
             if change == "ringing":
+                event_data["first"] = first
                 hass.bus.async_fire(EVENT_RINGING, event_data)
-            async_dispatcher_send(hass, SIGNAL_LIVE.format(entry.entry_id), event_data)
-            async_dispatcher_send(hass, signal)
+            hass.bus.async_fire(EVENT_LIVE, event_data)
+            if first:  # the Live call entity has one ringing event per call
+                async_dispatcher_send(hass, SIGNAL_LIVE.format(entry.entry_id), event_data)
 
         @callback
         def _on_ami_state(_connected: bool) -> None:
@@ -574,7 +684,7 @@ async def async_setup_entry(hass: HomeAssistant, entry: NecPbxConfigEntry) -> bo
             async_dispatcher_send(hass, signal)
 
         ami = AmiClient(
-            entry.options[CONF_AMI_HOST],
+            ami_host,
             int(entry.options.get(CONF_AMI_PORT) or DEFAULT_AMI_PORT),
             entry.options.get(CONF_AMI_USER, ""),
             entry.options.get(CONF_AMI_SECRET, ""),
@@ -630,7 +740,7 @@ async def _async_options_updated(hass: HomeAssistant, entry: NecPbxConfigEntry) 
     }
     if changed == {CONF_PHONEBOOK}:
         data.options = dict(entry.options)
-        data.manual_phonebook = parse_mapping(entry.options.get(CONF_PHONEBOOK, ""))
+        data.manual_phonebook = parse_phonebook(entry.options.get(CONF_PHONEBOOK, ""))
         _merge_phonebook(data)
         async_dispatcher_send(hass, SIGNAL_UPDATE.format(entry.entry_id))
         return
@@ -645,6 +755,11 @@ async def async_unload_entry(hass: HomeAssistant, entry: NecPbxConfigEntry) -> b
         if entry.runtime_data.ami:
             await entry.runtime_data.ami.stop()
     return unloaded
+
+
+async def async_remove_entry(hass: HomeAssistant, entry: NecPbxConfigEntry) -> None:
+    """Delete the saved calls, which hold callers' numbers, with the entry."""
+    await _store(hass, entry).async_remove()
 
 
 async def async_remove_config_entry_device(

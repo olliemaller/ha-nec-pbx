@@ -179,7 +179,8 @@ async def test_ringing_answered_ended(hass: HomeAssistant, ami) -> None:
         DestCallerIDNum="901",
     )
     await _wait(hass, lambda: hass.states.get("binary_sensor.home_phones_ringing").state == "on")
-    assert ringing and ringing[0].data["caller_name"] == "Alex"
+    await _wait(hass, lambda: len(ringing) == 1)  # up to a second later
+    assert ringing[0].data["caller_name"] == "Alex"
     assert ringing[0].data["station_name"] == "NEC Line 2"
     assert hass.states.get("sensor.home_phones_current_caller").state == "Alex"
     assert hass.states.get("event.home_phones_live_call").attributes["event_type"] == "ringing"
@@ -404,3 +405,142 @@ async def test_announcement_blueprint(hass: HomeAssistant, ami) -> None:
     await hass.services.async_call(
         "automation", "turn_off", {"entity_id": "automation.automation_0"}, blocking=True
     )
+
+
+async def test_spaces_around_the_freepbx_host_are_removed(hass: HomeAssistant, ami) -> None:
+    pbx, fake = ami
+    entry = await _setup(hass, pbx, fake)
+    # Saved with spaces by an earlier version.
+    hass.config_entries.async_update_entry(
+        entry, options={**entry.options, CONF_AMI_HOST: " 127.0.0.1 "}
+    )
+    await hass.async_block_till_done()
+    assert entry.runtime_data.ami.host == "127.0.0.1"
+    await _wait(hass, lambda: entry.runtime_data.ami.connected)
+    # Typed with spaces in the options now.
+    result = await hass.config_entries.options.async_init(entry.entry_id)
+    result = await hass.config_entries.options.async_configure(result["flow_id"], {**entry.options})
+    assert result["data"][CONF_AMI_HOST] == "127.0.0.1"
+    await hass.async_block_till_done()
+    assert await hass.config_entries.async_unload(entry.entry_id)
+
+
+@pytest.mark.parametrize(
+    ("flow", "changes"),
+    [
+        ("reconfigure", {}),
+        ("reconfigure", {CONF_HOST: "localhost"}),
+        ("reauth", {CONF_AMI_USER: "homeassistant", CONF_AMI_SECRET: "s3cret"}),
+        ("reauth", {CONF_AMI_USER: "ha2", CONF_AMI_SECRET: "s3cret"}),
+        ("options", {CONF_EXTENSIONS: "901: Sam"}),
+    ],
+)
+async def test_a_change_reloads_once(
+    hass: HomeAssistant, ami, flow: str, changes: dict[str, str]
+) -> None:
+    """Also when nothing changed: a rejected login is only tried again after a reload."""
+    from unittest.mock import AsyncMock, patch
+
+    pbx, fake = ami
+    entry = await _setup(hass, pbx, fake)
+    with (
+        patch.object(hass.config_entries, "async_reload", AsyncMock()) as reload,
+        patch("custom_components.nec_pbx.config_flow.async_probe"),
+        patch("custom_components.nec_pbx.config_flow.async_test_login"),
+    ):
+        if flow == "options":
+            result = await hass.config_entries.options.async_init(entry.entry_id)
+            result = await hass.config_entries.options.async_configure(
+                result["flow_id"], {**entry.options, **changes}
+            )
+        else:
+            start = entry.start_reauth_flow if flow == "reauth" else entry.start_reconfigure_flow
+            data = changes if flow == "reauth" else {**entry.data, **changes}
+            result = await start(hass)
+            result = await hass.config_entries.flow.async_configure(result["flow_id"], data)
+            assert result["reason"] == f"{flow}_successful"
+        await hass.async_block_till_done()
+    reload.assert_awaited_once_with(entry.entry_id)
+    assert await hass.config_entries.async_unload(entry.entry_id)
+
+
+async def _ringing_setup(hass: HomeAssistant, ami) -> tuple[MockConfigEntry, list, list, list]:
+    """Set up, and capture the ringing, live call and Live call entity events."""
+    from homeassistant.core import callback
+    from homeassistant.helpers.event import async_track_state_change_event
+
+    from custom_components.nec_pbx.const import EVENT_LIVE
+
+    pbx, fake = ami
+    ringing = async_capture_events(hass, EVENT_RINGING)
+    live = async_capture_events(hass, EVENT_LIVE)
+    entry = await _setup(hass, pbx, fake)
+    async with asyncio.timeout(3):
+        await fake.logged_in.wait()
+    entity: list[tuple[str, str | None]] = []
+
+    @callback
+    def _changed(event) -> None:
+        attributes = event.data["new_state"].attributes
+        if attributes.get("event_type"):
+            entity.append((attributes["event_type"], attributes["extension"]))
+
+    async_track_state_change_event(hass, ["event.home_phones_live_call"], _changed)
+    return entry, ringing, live, entity
+
+
+async def test_one_ringing_event_per_extension(hass: HomeAssistant, ami) -> None:
+    fake = ami[1]
+    entry, ringing, live, entity = await _ringing_setup(hass, ami)
+
+    # One phone: the call comes in on an outside number, its leg to the phone starts,
+    # then the phone rings.
+    leg = {"Uniqueid": "1.1", "Linkedid": "1.1", "CallerIDNum": "0400000000"}
+    await fake.event(Event="Newchannel", ChannelStateDesc="Ring", Exten="0400000001", **leg)
+    await fake.event(
+        Event="Newchannel", ChannelStateDesc="Down", Exten="s", Uniqueid="1.2", Linkedid="1.1"
+    )
+    await fake.event(Event="DialBegin", DestCallerIDNum="901", **leg)
+    await _wait(hass, lambda: len(ringing) == 1)
+    await asyncio.sleep(1.2)  # nothing more comes after the wait
+    assert [(e.data["extension"], e.data["first"]) for e in ringing] == [("901", True)]
+
+    # It rings a second phone too, is answered there and put through to a third.
+    await fake.event(Event="DialBegin", DestCallerIDNum="902", **leg)
+    await fake.event(Event="DialEnd", DialStatus="ANSWER", DestCallerIDNum="902", **leg)
+    await fake.event(Event="DialBegin", DestCallerIDNum="903", **leg)
+    await fake.event(Event="DialBegin", DestCallerIDNum="901", **leg)  # already rung
+    await fake.event(Event="Hangup", **leg)
+    await _wait(hass, lambda: len(entity) == 3)
+    rang = [("901", True), ("902", False), ("903", False)]
+    assert [(e.data["extension"], e.data["first"]) for e in ringing] == rang
+    assert [
+        (e.data["extension"], e.data["first"]) for e in live if e.data["change"] == "ringing"
+    ] == rang
+    assert [change for change, _extension in entity] == ["ringing", "answered", "ended"]
+
+    # A short call that never rings a phone still sends its event.
+    leg |= {"Uniqueid": "2.1", "Linkedid": "2.1"}
+    await fake.event(Event="Newchannel", ChannelStateDesc="Ring", Exten="s", **leg)
+    await fake.event(Event="Hangup", **leg)
+    await _wait(hass, lambda: len(entity) == 5)
+    assert (ringing[-1].data["extension"], ringing[-1].data["first"]) == (None, True)
+    assert await hass.config_entries.async_unload(entry.entry_id)
+
+
+async def test_a_phone_that_rings_after_the_wait_sends_its_event(hass: HomeAssistant, ami) -> None:
+    """A menu or attendant takes the call first; the phone rings later."""
+    fake = ami[1]
+    entry, ringing, _live, entity = await _ringing_setup(hass, ami)
+    leg = {"Uniqueid": "1.1", "Linkedid": "1.1", "CallerIDNum": "0400000000"}
+    await fake.event(Event="Newchannel", ChannelStateDesc="Ring", Exten="990", **leg)
+    await _wait(hass, lambda: len(ringing) == 1)  # the wait is over
+    await fake.event(Event="DialBegin", DestCallerIDNum="901", **leg)
+    await _wait(hass, lambda: len(ringing) == 2)
+    assert [(e.data["extension"], e.data["first"]) for e in ringing] == [
+        ("990", True),
+        ("901", False),
+    ]
+    assert ringing[1].data["station_name"] == "NEC Line 2"
+    assert entity == [("ringing", "990")]
+    assert await hass.config_entries.async_unload(entry.entry_id)

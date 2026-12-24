@@ -14,6 +14,10 @@
 - Check SMDR printout is on for the extensions (15-01-03) and the line (14-01-06).
 - Look at the **Last call log line** sensor. If it changes when a call ends, the phone system is sending; see the next section.
 
+## Calls appear, but no events or notifications
+
+Only calls that ended in the last 15 minutes send events, so stored calls aren't announced again after a reconnect. If the phone system's clock is wrong, every call looks old. A **Repairs** warning says so; set the clock and daylight saving on the phone system, or the date order in the options.
+
 ## Calls are read wrongly
 
 SMDR layouts change with the 35-01 and 35-02 settings. The parser reads the line in pieces rather than fixed columns, so most layouts work, but not every one has been seen.
@@ -64,7 +68,7 @@ Every line from the phone system is then written to the Home Assistant log, mask
 
 ## Privacy
 
-- Callers' numbers and names aren't written to the recorder database as attributes: the *last call* sensors, the event entities, **Ringing**, **Current caller** and the recent-calls list all leave them out.
+- Callers' numbers and names aren't written to the recorder database as attributes: the *last call* sensors, the event entities, the **Call history** calendar, **Ringing**, **Current caller** and the recent-calls list all leave them out.
 - The **Current caller** sensor's state is the caller's name or number, so it is recorded. The bus events `nec_pbx_call`, `nec_pbx_missed_call`, `nec_pbx_ringing` and `nec_pbx_live_call` carry the number and name too (but not the raw line). To keep all of them out of the database:
 
   ```yaml
@@ -81,6 +85,7 @@ Every line from the phone system is then written to the Home Assistant log, mask
 
 - The **Last call log line** sensor (off by default) holds the raw line, numbers and names included.
 - Diagnostics mask numbers and names in the call-log lines, and leave out the FreePBX password, the AI attendant's token and address, and addresses in error messages.
+- The last 500 calls are kept in Home Assistant's `.storage` folder for the call history. Deleting the integration deletes them.
 
 ## First setup and the stored call log
 

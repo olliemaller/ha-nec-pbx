@@ -335,3 +335,27 @@ async def test_save_caller_refuses_what_it_cannot_save(hass: HomeAssistant, pbx:
     assert "0491570123: Plumber" in entry.options[CONF_PHONEBOOK]
     for e in hass.config_entries.async_entries(DOMAIN):
         await hass.config_entries.async_unload(e.entry_id)
+
+
+async def test_saving_a_known_number_replaces_its_name(hass: HomeAssistant, pbx: FakePbx) -> None:  # noqa: F811
+    entry = await _setup_smdr(hass, pbx)
+    hass.config_entries.async_update_entry(
+        entry,
+        options={**entry.options, CONF_PHONEBOOK: "+61 400 000 000: Sam\n0491570199: Jordan"},
+    )
+    await hass.async_block_till_done()
+    for name in ("Plumber", "Alex"):
+        await hass.services.async_call(
+            DOMAIN, "save_caller", {"name": name, "number": "0400 000 000"}, blocking=True
+        )
+        await hass.async_block_till_done()
+        assert entry.runtime_data.phonebook == {"0491570199": "Jordan", "0400000000": name}
+    assert entry.options[CONF_PHONEBOOK] == "0491570199: Jordan\n0400000000: Alex"
+    # The options still accept the phonebook.
+    result = await hass.config_entries.options.async_init(entry.entry_id)
+    result = await hass.config_entries.options.async_configure(
+        result["flow_id"], dict(entry.options)
+    )
+    assert result["type"] is FlowResultType.CREATE_ENTRY
+    await hass.async_block_till_done()
+    assert await hass.config_entries.async_unload(entry.entry_id)

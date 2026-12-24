@@ -145,3 +145,26 @@ async def test_reconfigure_to_another_entrys_address_is_aborted(hass: HomeAssist
     assert result["reason"] == "already_configured"
     assert entry.data[CONF_HOST] == "192.168.1.10"
     probe.assert_not_awaited()
+
+
+async def test_spaces_around_the_host_are_removed(hass: HomeAssistant) -> None:
+    result = await hass.config_entries.flow.async_init(DOMAIN, context={"source": SOURCE_USER})
+    with patch(PROBE, AsyncMock()), patch(SETUP, AsyncMock(return_value=True)):
+        result = await hass.config_entries.flow.async_configure(
+            result["flow_id"], {CONF_HOST: " 192.0.2.10 ", CONF_PORT: 4001}
+        )
+        assert result["data"] == {CONF_HOST: "192.0.2.10", CONF_PORT: 4001}
+    assert result["result"].unique_id == "192.0.2.10:4001"
+
+    # Reconfiguring to the same address with a space isn't a change, so there's no probe.
+    entry = MockConfigEntry(domain=DOMAIN, data={CONF_HOST: "192.0.2.11", CONF_PORT: 4001})
+    entry.add_to_hass(hass)
+    probe = AsyncMock(side_effect=OSError)
+    with patch(PROBE, probe), patch(SETUP, AsyncMock(return_value=True)):
+        result = await entry.start_reconfigure_flow(hass)
+        result = await hass.config_entries.flow.async_configure(
+            result["flow_id"], {CONF_HOST: "192.0.2.11 ", CONF_PORT: 4001}
+        )
+    assert result["reason"] == "reconfigure_successful"
+    assert entry.data[CONF_HOST] == "192.0.2.11"
+    probe.assert_not_awaited()

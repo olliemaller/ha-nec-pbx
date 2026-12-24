@@ -92,10 +92,19 @@ class NecPbxConfigFlow(ConfigFlow, domain=DOMAIN):
             return "cannot_connect"
         return None
 
+    def _save_and_abort(self, entry: ConfigEntry, reason: str, **changes: Any) -> ConfigFlowResult:
+        """Save the changes with one reload. The entry's update listener reloads it on
+        a change; reload here only when nothing changed or it isn't running."""
+        changed = self.hass.config_entries.async_update_entry(entry, **changes)
+        if not changed or not entry.update_listeners:
+            self.hass.config_entries.async_schedule_reload(entry.entry_id)
+        return self.async_abort(reason=reason)
+
     async def async_step_user(self, user_input: dict[str, Any] | None = None) -> ConfigFlowResult:
         """Ask for the PBX address."""
         errors: dict[str, str] = {}
         if user_input is not None:
+            user_input = {**user_input, CONF_HOST: user_input[CONF_HOST].strip()}
             await self.async_set_unique_id(f"{user_input[CONF_HOST]}:{user_input[CONF_PORT]}")
             self._abort_if_unique_id_configured()
             if (error := await self._test(user_input)) is None:
@@ -115,6 +124,7 @@ class NecPbxConfigFlow(ConfigFlow, domain=DOMAIN):
         entry = self._get_reconfigure_entry()
         errors: dict[str, str] = {}
         if user_input is not None:
+            user_input = {**user_input, CONF_HOST: user_input[CONF_HOST].strip()}
             host, port = user_input[CONF_HOST], user_input[CONF_PORT]
             unique_id = f"{host}:{port}"
             other = self.hass.config_entries.async_entry_for_domain_unique_id(DOMAIN, unique_id)
@@ -122,10 +132,13 @@ class NecPbxConfigFlow(ConfigFlow, domain=DOMAIN):
                 return self.async_abort(reason="already_configured")
             # Unchanged: the running entry holds the port, so a probe would only
             # fail or take the phone system's single SMDR slot from it.
-            unchanged = (host, port) == (entry.data[CONF_HOST], entry.data[CONF_PORT])
+            unchanged = (host, port) == (entry.data[CONF_HOST].strip(), entry.data[CONF_PORT])
             if unchanged or (error := await self._test(user_input)) is None:
-                return self.async_update_reload_and_abort(
-                    entry, unique_id=unique_id, data={CONF_HOST: host, CONF_PORT: port}
+                return self._save_and_abort(
+                    entry,
+                    "reconfigure_successful",
+                    unique_id=unique_id,
+                    data={CONF_HOST: host, CONF_PORT: port},
                 )
             errors["base"] = error
         defaults = user_input or {**entry.data, CONF_NAME: entry.title}
@@ -167,8 +180,8 @@ class NecPbxConfigFlow(ConfigFlow, domain=DOMAIN):
             except AttendantError:
                 errors["base"] = "attendant_cannot_connect"
             else:
-                return self.async_update_reload_and_abort(
-                    entry, options={**options, CONF_ATTENDANT_TOKEN: token}
+                return self._save_and_abort(
+                    entry, "reauth_successful", options={**options, CONF_ATTENDANT_TOKEN: token}
                 )
         return self.async_show_form(
             step_id="reauth_attendant",
@@ -189,7 +202,7 @@ class NecPbxConfigFlow(ConfigFlow, domain=DOMAIN):
         if user_input is not None:
             try:
                 await async_test_login(
-                    options[CONF_AMI_HOST],
+                    options[CONF_AMI_HOST].strip(),
                     int(options.get(CONF_AMI_PORT) or DEFAULT_AMI_PORT),
                     user_input[CONF_AMI_USER],
                     user_input[CONF_AMI_SECRET],
@@ -200,7 +213,9 @@ class NecPbxConfigFlow(ConfigFlow, domain=DOMAIN):
             except (OSError, TimeoutError, ConnectionError):
                 errors["base"] = "ami_cannot_connect"
             else:
-                return self.async_update_reload_and_abort(entry, options={**options, **user_input})
+                return self._save_and_abort(
+                    entry, "reauth_successful", options={**options, **user_input}
+                )
         return self.async_show_form(
             step_id="reauth_confirm",
             data_schema=vol.Schema(
@@ -244,6 +259,8 @@ class NecPbxOptionsFlow(OptionsFlow):
         errors: dict[str, str] = {}
         saved = self.config_entry.options
         if user_input is not None:
+            if CONF_AMI_HOST in user_input:
+                user_input = {**user_input, CONF_AMI_HOST: user_input[CONF_AMI_HOST].strip()}
             # The password is never sent to the browser; left blank, the saved one stays.
             if not user_input.get(CONF_AMI_SECRET) and saved.get(CONF_AMI_SECRET):
                 user_input = {**user_input, CONF_AMI_SECRET: saved[CONF_AMI_SECRET]}
@@ -268,11 +285,7 @@ class NecPbxOptionsFlow(OptionsFlow):
             unchanged = all(user_input.get(key) == saved.get(key) for key in ami_keys) and bool(
                 user_input.get(CONF_AMI_TLS)
             ) == bool(saved.get(CONF_AMI_TLS))
-            if (
-                not errors
-                and not unchanged
-                and (host := (user_input.get(CONF_AMI_HOST) or "").strip())
-            ):
+            if not errors and not unchanged and (host := user_input.get(CONF_AMI_HOST)):
                 try:
                     await async_test_login(
                         host,

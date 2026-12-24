@@ -16,6 +16,8 @@ The phone system is one device, named after the integration (for example *House 
 | Recent calls | Number of calls in the list | `calls` attribute: the last 20 |
 | Last call log line | The raw line from the phone system | Diagnostic, for checking the parser. Disabled by default because it holds callers' numbers; turn it on from the entity's settings |
 
+A call counts in the day, week or month it ended in, so a call over midnight counts on the new day.
+
 The *last call* sensors and the daily totals keep their values over a restart. The recent-calls list and the connection counters aren't written to the recorder database, because they change with every call. Callers' numbers and names aren't written there either; see [Privacy](Troubleshooting.md#privacy).
 
 ### On each extension's device
@@ -54,7 +56,7 @@ The NEC's call log only reports a call once it has ended. If your calls also go 
 | Do not disturb *extension* | A switch per extension you list: FreePBX's do-not-disturb, the same as dialling \*76. FreePBX says straight away when it changes from a phone. An extension you've also named gets the switch on its own device, named "Do not disturb" |
 | FreePBX connection | Diagnostic |
 
-Bus events: `nec_pbx_ringing` when a phone starts ringing, and `nec_pbx_live_call` for every change (`change` is `ringing`, `answered` or `ended`).
+Bus events: `nec_pbx_ringing` when a call starts ringing, and `nec_pbx_live_call` for every change (`change` is `ringing`, `answered` or `ended`). A call sends one ringing event for each different `extension` it rings, including one it's put through to later. `first` is `true` on the call's first ringing event and `false` on the others, so an automation that should run once per call can check it. The first event waits up to a second for FreePBX to say which phone rings; if none has by then, it carries the number the call came in on, and each phone's event follows when it rings. The **Live call** entity has one ringing event per call, the first.
 
 ## AI attendant (optional)
 
@@ -102,7 +104,9 @@ Every call gets a line in the logbook under the phone system's name, for example
 
 ## Repairs
 
-If Home Assistant can't reach the call log for 10 minutes, a **Repairs** warning says so, with the last error. It clears itself when the connection comes back. No calls are lost in between: the phone system keeps them and sends them on reconnect.
+If Home Assistant can't reach the call log for 10 minutes, or the connection keeps dropping for that long, a **Repairs** warning says so, with the last error. It clears itself once the connection has stayed up for a minute. No calls are lost in between: the phone system keeps them and sends them on reconnect.
+
+If a new call's time in the call log is more than 15 minutes from the real time, a **Repairs** warning says the phone system's clock looks wrong. Calls that look old send no events, so automations would miss them. It clears itself when a call arrives with the right time. The stored calls sent in the first 5 minutes after connecting aren't checked, nor are calls in the day after a daylight saving change.
 
 ## How the data updates
 

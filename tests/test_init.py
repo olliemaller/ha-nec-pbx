@@ -480,6 +480,14 @@ async def test_phonebook_from_todo_list_and_save_caller(hass: HomeAssistant, pbx
         await pbx.connected.wait()
     await _wait(hass, lambda: entry.runtime_data.phonebook.get("0491570199") == "Jordan")
 
+    # An edited item leaves the list's state (its number of items) as it was.
+    items[0]["summary"] = "Jo"
+    hass.states.async_set("todo.phonebook", "1")
+    await _wait(hass, lambda: entry.runtime_data.phonebook.get("0491570199") == "Jo")
+    items[0]["summary"] = "Jordan"
+    hass.states.async_set("todo.phonebook", "1")
+    await _wait(hass, lambda: entry.runtime_data.phonebook.get("0491570199") == "Jordan")
+
     await pbx.send(f"IC 0001  {_hm(3)}  001   00:01:00  103   0491570199   0:05\r\n")
     await pbx.send(f"IC 0002  {_hm(2)}  001   00:00:30  103   0491570123   0:04\r\n")
     await _wait(hass, lambda: len(calls) == 2)
@@ -532,4 +540,54 @@ async def test_replay_of_more_than_400_stored_calls_makes_no_duplicates(
     assert len(data.history) == 450
     assert len({c["raw"] for c in data.history}) == 450
     assert len(data.seen) == 450
+    assert await hass.config_entries.async_unload(entry.entry_id)
+
+
+async def test_callers_in_the_calendar_are_not_recorded(hass: HomeAssistant, pbx: FakePbx) -> None:
+    entry = await _setup(hass, pbx)
+    await pbx.send(f"IC 0001  {_hm(3)}  001   00:01:00  103   0400000000   0:05\r\n")
+    calendar = "calendar.home_phones_call_history"
+    await _wait(
+        hass, lambda: "0400000000" in hass.states.get(calendar).attributes.get("message", "")
+    )
+    state = hass.states.get(calendar)
+    recorded = {
+        key: value
+        for key, value in state.attributes.items()
+        if key not in state.state_info["unrecorded_attributes"]
+    }
+    assert "start_time" in recorded
+    assert "0400000000" not in str(recorded)
+    assert await hass.config_entries.async_unload(entry.entry_id)
+
+
+async def test_stored_calls_are_deleted_with_the_entry(
+    hass: HomeAssistant, pbx: FakePbx, hass_storage: dict
+) -> None:
+    entry = await _setup(hass, pbx)
+    key = f"{DOMAIN}.{entry.entry_id}.seen"
+    await pbx.send(f"IC 0001  {_hm(3)}  001   00:01:00  103   0400000000   0:05\r\n")
+    await _wait(hass, lambda: entry.runtime_data.last_call is not None)
+    assert await hass.config_entries.async_unload(entry.entry_id)
+    assert "0400000000" in str(hass_storage[key])  # kept while it's only unloaded
+    await hass.config_entries.async_remove(entry.entry_id)
+    await hass.async_block_till_done()
+    assert key not in hass_storage
+
+
+async def test_a_call_over_midnight_is_counted_on_the_new_day(
+    hass: HomeAssistant, pbx: FakePbx, freezer
+) -> None:
+    entry = await _setup(hass, pbx)
+    midnight = dt_util.start_of_local_day() + timedelta(days=1)
+    freezer.move_to(midnight + timedelta(minutes=10))
+    on_line = entry.runtime_data.client._on_line
+    on_line("IC 0001  23:50  001   00:19:30  103   0400000000   0:08")
+    on_line("IC 0002  23:30  001   00:19:30  103   0400000000   0:08")  # over before midnight
+    await hass.async_block_till_done()
+    assert hass.states.get("sensor.home_phones_calls_today").state == "1"
+    assert float(hass.states.get("sensor.home_phones_talk_time_today").state) == 19.5
+    last = hass.states.get("sensor.home_phones_last_call")
+    assert dt_util.parse_datetime(last.state) == midnight - timedelta(minutes=10)
+    assert last.attributes["duration"] == 1170
     assert await hass.config_entries.async_unload(entry.entry_id)
