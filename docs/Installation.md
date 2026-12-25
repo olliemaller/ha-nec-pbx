@@ -3,7 +3,7 @@
 ## Marketplace (Home Assistant 2026.11 and later) or HACS
 
 1. Open **Settings → Marketplace** (HACS on older versions).
-2. Open the menu (⋮), choose **Custom repositories**, and add `https://github.com/olliemaller/ha-nec-pbx` with the type **Integration**.
+2. Select **Add from link** and enter `olliemaller/ha-nec-pbx`. In HACS, open the menu (⋮), choose **Custom repositories**, and add `https://github.com/olliemaller/ha-nec-pbx` with the type **Integration**.
 3. Find **NEC PBX**, install it, and restart Home Assistant.
 
 Or use this button:
