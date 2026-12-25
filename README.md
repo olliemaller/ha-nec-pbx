@@ -87,7 +87,7 @@ If you run [nec-ai-attendant](https://github.com/olliemaller/nec-ai-attendant), 
 
 plus the `nec_pbx.attendant_mark_message_done` and `nec_pbx.attendant_set_answering` actions, and blueprints that announce calls it puts through on each extension's speakers and notify your phone of new messages. It updates live over the engine's event websocket and checks every 30 seconds as well. The engine fires its own `nec_ai_attendant_call` event, so this integration doesn't repeat it.
 
-If the engine's token changes, Home Assistant asks for the new one in a reauthentication notification. Nothing changes until you turn it on, and the phone system keeps working if the engine is off. [How to set it up](https://github.com/olliemaller/ha-nec-pbx/blob/main/docs/AI-attendant.md). See also the [dashboard](https://github.com/olliemaller/nec-ai-attendant-dashboard) the [write-up](https://github.com/olliemaller/nec-ai-attendant-writeup) of how it was built, and the [AI phone attendant page](https://maller.com.au/projects/ai-phone-attendant/) on maller.com.au.
+If the engine's token changes, Home Assistant asks for the new one in a reauthentication notification. Nothing changes until you turn it on, and the phone system keeps working if the engine is off. [How to set it up](https://github.com/olliemaller/ha-nec-pbx/blob/main/docs/AI-attendant.md). See also the [dashboard](https://github.com/olliemaller/nec-ai-attendant-dashboard), the [write-up](https://github.com/olliemaller/nec-ai-attendant-writeup) of how it was built, and the [AI phone attendant page](https://maller.com.au/projects/ai-phone-attendant/) on maller.com.au.
 
 ## Help and contributing
 
