@@ -4,3 +4,13 @@ __pycache__/
 .ruff_cache/
 .venv*/
 .coverage
+
+# Secrets: never commit
+.env
+.env.*
+!.env.example
+*.pem
+*.key
+*.p8
+*.p12
+secrets.yaml
